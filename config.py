@@ -48,7 +48,17 @@ ANGULOS = {
     }
 }
 
-MIN_VISIBILIDAD = 0.3 # minima visibilidad para considrerar le punto
+NOMBRES_EN_PANTALLA = {"rodilla", "cadera", "tobillo", "hombro", "codo"} # Nombre de los vertices que nos interesaba analizar durante el desarrollo
+
+MODEL_PATH = "models/pose_landmarker_full.task" # Por el momento solo está Mediapipe
+CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
+
+Q_PREDETERMINADO = 0.001
+MAX_AUSENCIA = 2
+MAX_HUECO = 2
+
+MIN_VISIBILIDAD = 0.6 # minima visibilidad para considrerar le punto
+MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
 MAX_PREDICCIONES = 5 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
 
 # BGR (por alguna razón)
@@ -56,5 +66,8 @@ COLOR_HUESO = (255, 0, 0)
 COLOR_PUNTO_PREDETERMINADO = (255, 200, 120) # azul claro para los puntos que no se evaluan
 COLOR_PUNTO_CORRECTO = (0, 255, 0) # verde para puntos con buen ángulo
 COLOR_PUNTO_INCORRECTO = (0, 0, 255) # rojo para los puntos con mal ángulo.
+COLOR_AMARILLO = (0, 255, 255) # Color amarillo xd
+COLOR_TEXTO = (255, 255, 255) # Color para estos mensajes de debug
 
 UMBRAL_ERROR = None
+FILTRO_ACTIVO = True # False para ver el esqueleto "crudo" de MediaPipe y comparar

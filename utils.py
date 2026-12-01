@@ -20,14 +20,53 @@ def matriz_de_putitos(landmarks):
     return np.array([[puntos.x, puntos.y, puntos.z] for puntos in landmarks], dtype=np.float64)
 
 
-def extraer_puntos(result):
+def extraer_puntos(landmarks):
     """
     Devuelve la matriz de puntos y su visibilidad.
     """
-    if not result.pose_landmarks:
-        return None, None
+
+    puntos = matriz_de_putitos(landmarks)
+    visibilidad = np.array([p.visibility for p in landmarks], dtype=np.float64)
     
-    normalizados = result.pose_landmarks[1]
-    visibilidad = np.array([p.visibility for p in normalizados], dtype=np.float64)
+    return puntos, visibilidad
+
+
+def angulos_relevantes(pose):
+    """
+    Sevuelve el par (clave, datos) de los angulos de la postura que no están marcados como irrelevantes
+    """
+    return [(clave, datos) for clave, datos in pose["angulos"].items() if not no_relevante(datos)]
+
+def no_relevante(datos):
+    """
+    Devuelve True si el ángulo está marcado como 'objetivo:null
+    """
+    return "objetivo" in datos and datos["objetivo"] is None
+
+
+def teta(a, b, c):
+    """
+    Ángulo en grados sobre el vertice b apoyandose sobre los otros dos vertices a, c.
+    """
+    a, b, c = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64), np.asarray(c, dtype=np.float64)
+    v1, v2 = a - b, c - b 
+    coseno = np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-10) # +1e-10 para evitar divisiones por cero
+    return float(np.degrees(np.arccos(np.clip(coseno, -1.0, 1.0))))
+
+
+def medir_angulos(puntos, pose, visibilidad=None):
+    """
+    Mide los ángulos relevantes (no cuenta los 'objetivo':null). Devuelve los grados del punto o None si no tenía suficiente visibilidad
+    """
+
+    medidos = {}
+    for clave, datos in angulos_relevantes(pose):
+        ids = [indice(p) for p in datos["puntos"]]
+
+        if visibilidad is not None and min(visibilidad[i] for i in ids) < MIN_VISIBILIDAD: # Si uno de los puntos no es lo suficientemente visible
+            medidos[clave] = None
+        
+        else:
+            medidos[clave] = teta(*puntos[ids])
     
-    return matriz_de_putitos(normalizados), visibilidad
+    return medidos

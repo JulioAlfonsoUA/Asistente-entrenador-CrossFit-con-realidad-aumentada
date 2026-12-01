@@ -11,14 +11,13 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import rx, ry, rz, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES
-from utils import indice, matriz_de_putitos
-
+from config import rx, ry, rz, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA
+from collections import defaultdict
 
 class FiltroKalman():
 
-    def __init__(self, x : np.array) -> None:
-        self.x_posteriori = x
+    def __init__(self, y : np.array) -> None:
+        self.x_posteriori = np.concatenate([np.asarray(y, dtype=np.float64), np.zeros(3)])
         self._preparacion_matrices()
 
     def _preparacion_matrices(self) -> None:
@@ -68,14 +67,26 @@ class FiltroKalman():
 class FiltroEsqueleto:
 
     def __init__(self, n_puntos : int = 33) -> None:
+        self.n_puntos = 33
         self.filtros : list[FiltroKalman | None] = [None] * 33
         self.n_pred = [0] * n_puntos # Predicciones sin medida
+        self.reiniciar()
 
-    def actualizar(self, esqueleto, dt : float, q : float) -> np.ndarray:
-        medidas, visibilidad = matriz_de_putitos(esqueleto)
-        salida = np.full((len(self.filtros), 3), np.nan)
+    def reiniciar(self) -> None:
+        self.filtros : list[FiltroKalman | None] = [None] * 33
+        self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
+        self.t_ultimo : float | None = None
 
-        for i, (y, vis) in enumerate(zip(medidas, visibilidad)):
+    def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float, q : float) -> np.ndarray:
+        if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
+            self.reiniciar()
+
+        dt = 0.0 if self.t_ultimo is None else t - self.t_ultimo
+        self.t_ultimo = t
+
+        salida = np.full((len(self.filtros), 3), np.nan) # np.nan es un punto perdido
+
+        for i, (y, vis) in enumerate(zip(puntos, visibilidad)):
             filtro = self.filtros[i]
 
             if filtro is None: # Si no existe un filtro para este punto
@@ -100,3 +111,15 @@ class FiltroEsqueleto:
         
         return salida
 
+class GestorFiltros:
+
+    def __init__(self):
+        self.bancos_filtros : dict[int, FiltroEsqueleto] = defaultdict(FiltroEsqueleto)
+
+    def actualizar(self, id_trackeo : int, esqueleto, t : float, q : float) -> np.ndarray:
+        return self.bancos_filtros[id_trackeo].actualizar(esqueleto, t, q)
+
+    def limpiar(self, t : float) -> None:
+        for tracker_id, filtro in list(self.bancos_filtros.items()):
+            if filtro.t_ultimo is None or t - filtro.t_ultimo > MAX_AUSENCIA :
+                del self.bancos_filtros[tracker_id]
