@@ -7,10 +7,10 @@ Variables globales (ya sea configuraciones, variables matemáticas, etc)
 # |_________________________________|
 
 # Rudio esqueleto por cada eje
-rx, ry, rz = 0.003, 0.003, 0.005
+rx, ry = 4.0, 4.0 # px²
 
 # Incertidumbre en el primer fotograma (hecha a mano)
-sigma_v = 3 #m/s
+sigma_v = 1400 #px/s
 
 
 
@@ -23,10 +23,11 @@ sigma_v = 3 #m/s
 
 # Nombres de los 33 landmarks de MediaPipe Pose. El índice de la lista corresponde al índice del landmark
 NOMBRES = [
-    "nariz", "ojo_izq_int", "ojo_izq", "ojo_izq_ext", "ojo_der_int", "ojo_der", "ojo_der_ext", "oreja_izq", "oreja_der",
-    "boca_izq", "boca_der", "hombro_izq", "hombro_der", "codo_izq", "codo_der", "muneca_izq", "muneca_der", "meñique_izq", "meñique_der",
-    "indice_izq", "indice_der", "pulgar_izq", "pulgar_der", "cadera_izq", "cadera_der", "rodilla_izq", "rodilla_der", 
-    "tobillo_izq", "tobillo_der", "talon_izq", "talon_der", "punta_pie_izq", "punta_pie_der",
+    "nariz", "ojo_izq", "ojo_der", "oreja_izq", "oreja_der",
+    "hombro_izq", "hombro_der", "codo_izq", "codo_der", "muneca_izq", "muneca_der",
+    "cadera_izq", "cadera_der", "rodilla_izq", "rodilla_der", "tobillo_izq", "tobillo_der",
+    "cabeza", "cuello", "centro_cadera", "punta_pie_izq", "punta_pie_der",
+    "dedo_pequeno_izq", "dedo_pequeno_der", "talon_izq", "talon_der",
 ]
 IDX = {nombre: i for i, nombre in enumerate(NOMBRES)}
 
@@ -53,11 +54,11 @@ NOMBRES_EN_PANTALLA = {"rodilla", "cadera", "tobillo", "hombro", "codo"} # Nombr
 MODEL_PATH = "models/pose_landmarker_full.task" # Por el momento solo está Mediapipe
 CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
 
-Q_PREDETERMINADO = 0.001
+Q_PREDETERMINADO = 1.33
 MAX_AUSENCIA = 2
 MAX_HUECO = 2
 
-MIN_VISIBILIDAD = 0.6 # minima visibilidad para considrerar le punto
+MIN_VISIBILIDAD = 0.4 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
 MAX_PREDICCIONES = 5 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
 

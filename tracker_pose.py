@@ -4,16 +4,24 @@ Codigo para debuguear y obtener datos del esqueleto (con la cámara del PC)
 import numpy as np
 import time
 import cv2
-import mediapipe as mp
+import contextlib
+import onnxruntime
+from rtmlib import BodyWithFeet
+from rtmlib.visualization.skeleton import halpe26
 from config import (
     COLOR_AMARILLO, COLOR_PUNTO_CORRECTO, COLOR_PUNTO_INCORRECTO, COLOR_HUESO, COLOR_PUNTO_PREDETERMINADO, MIN_VISIBILIDAD, CAMERA_INDEX,
-    MODEL_PATH, ANGULOS, COLOR_TEXTO, NOMBRES, NOMBRES_EN_PANTALLA, Q_PREDETERMINADO
+    ANGULOS, COLOR_TEXTO, NOMBRES, NOMBRES_EN_PANTALLA, Q_PREDETERMINADO
 )
 from utils import extraer_puntos, medir_angulos, indice
 from FiltroKalman import FiltroEsqueleto
 
-CONEXIONES = [(c.start, c.end) for c in mp.tasks.vision.PoseLandmarksConnections.POSE_LANDMARKS]
-
+ID_HALPE26 = {p["name"]: p["id"] for p in halpe26["keypoint_info"].values()}
+OCULTAR = {"head", "neck", "hip"}  # puntos virtuales de Halpe26
+ARISTAS_OCULTAS = {("head", "neck"), ("neck", "hip"), ("neck", "left_shoulder"), ("neck", "right_shoulder"),
+                   ("left_hip", "hip"), ("right_hip", "hip"),
+                   ("left_ear", "left_shoulder"), ("right_ear", "right_shoulder")}  # oreja–hombro
+CONEXIONES = [(ID_HALPE26[a], ID_HALPE26[b]) for a, b in (c["link"] for c in halpe26["skeleton_info"].values())
+              if (a, b) not in ARISTAS_OCULTAS] + [(5, 6), (11, 12), (5, 11), (6, 12)]  # torso como en MediaPipe
 def escribir(frame, texto, x, y, color=COLOR_TEXTO):
     cv2.putText(frame, texto, (x,y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0,0,0), 3, cv2.LINE_AA)
     cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
@@ -61,14 +69,14 @@ def etiquetas_vertices(medidos):
 
     return etiquetas
 
-def dibujar_esqueleto(frame, landmarks, medidos=None, comparacion=None):
+def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=None):
     """
     Dibuja huesos y puntos del esqueleto.
     """
     alto, ancho = frame.shape[0], frame.shape[1]
 
-    puntos = [(int(punto.x * ancho), int(punto.y * alto)) for punto in landmarks]
-    visibles = [punto.visibility >= MIN_VISIBILIDAD for punto in landmarks]
+    puntos = [(int(x), int(y)) for x, y in landmarks]
+    visibles = [v >= MIN_VISIBILIDAD for v in visibilidad]
 
     for i, j in CONEXIONES: # Dibuja los huesos
         if visibles[i] and visibles[j]:
@@ -95,18 +103,16 @@ def main():
         print("No se pudo o no se encontro ninguna cámara.")
         return
 
-    options = mp.tasks.vision.PoseLandmarkerOptions(
-        base_options=mp.tasks.BaseOptions(model_asset_path=MODEL_PATH),
-        running_mode=mp.tasks.vision.RunningMode.VIDEO,
-        num_poses=1,
-    )
+    if hasattr(onnxruntime, "preload_dlls"): # Carga las librerías CUDA/cuDNN instaladas con pip (paquetes nvidia-*)
+        onnxruntime.preload_dlls()
+    dispositivo = "cuda" if "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
 
     filtro = FiltroEsqueleto()
     t0 = time.monotonic()
     cv2.namedWindow("Esqueleto", cv2.WINDOW_NORMAL or cv2.WINDOW_KEEPRATIO)
     escalar = True
 
-    with mp.tasks.vision.PoseLandmarker.create_from_options(options) as landmarker:
+    with contextlib.nullcontext(BodyWithFeet(mode="lightweight", backend="onnxruntime", device=dispositivo)) as landmarker:
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -119,25 +125,24 @@ def main():
                 cv2.resizeWindow("Esqueleto", ancho * 2, alto * 2)
                 escalar = False
             
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            
             t = time.monotonic() - t0
-            result = landmarker.detect_for_video(mp_image, int(t * 1000))
+            keypoints, scores = landmarker(frame)
 
             if (cv2.waitKey(1) & 0xFF) in (27, ord("q")): # Salir con "q"
                 break
 
-            if not result.pose_landmarks:
+            if len(keypoints) == 0:
                 cv2.putText(frame, "No se detecta ninguna persona", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
                 cv2.imshow("Esqueleto", frame)
                 continue
 
-            puntos, visibilidad = extraer_puntos(result.pose_world_landmarks[0])
+            persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
+            puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
             filtrado = filtro.actualizar(puntos, visibilidad, t, Q_PREDETERMINADO)
             visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
 
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
-            dibujar_esqueleto(frame, result.pose_landmarks[0], medidos)
+            dibujar_esqueleto(frame, keypoints[persona], scores[persona], medidos)
             
             cv2.imshow("Esqueleto", frame)
 

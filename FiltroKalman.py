@@ -11,40 +11,39 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import rx, ry, rz, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA
+from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA
 from collections import defaultdict
 
 class FiltroKalman():
 
     def __init__(self, y : np.array) -> None:
-        self.x_posteriori = np.concatenate([np.asarray(y, dtype=np.float64), np.zeros(3)])
+        self.x_posteriori = np.concatenate([np.asarray(y, dtype=np.float64), np.zeros(2)])
         self._preparacion_matrices()
 
     def _preparacion_matrices(self) -> None:
         # F se construye en la predicción porque los FPS pueden variar
         # Q se calcula según el ejercicio seleccionado (pasado por parámetros)
         self.H = np.array([ 
-            [1, 0, 0, 0, 0, 0],
-            [0, 1, 0, 0, 0, 0],
-            [0, 0, 1, 0, 0, 0]
+            [1, 0, 0, 0],
+            [0, 1, 0, 0]
         ])
-        self.R = np.diag([rx, ry, rz]) # Faltan las constantes definidas del error de cada coordenada
+        self.R = np.diag([rx, ry]) # Faltan las constantes definidas del error de cada coordenada
         self.P_posteriori = np.block([
-            [self.R, np.zeros((3, 3))],
-            [np.zeros((3, 3)), sigma_v**2 * np.eye(3)] # Calcular sigma_v COMO SEA
+            [self.R, np.zeros((2, 2))],
+            [np.zeros((2, 2)), sigma_v**2 * np.eye(2)] # Calcular sigma_v COMO SEA
         ])
 
     def predecir(self, dt : float, q : float) -> None:
         # Creación de matrices temporales
-        I3 = np.eye(3)
+        I2 = np.eye(2)
         self.F = np.block([
-            [I3, dt * I3],
-            [np.zeros((3,3)), I3]
+            [I2, dt * I2],
+            [np.zeros((2,2)), I2]
         ])
         # Este es el modelo de ruido blanco continuo de aceleración
         self.Q = q * np.block([
-            [dt**3/3 * I3, dt**2/2 * I3],
-            [dt**2/2 * I3, dt * I3]
+            [dt**3/3 * I2, dt**2/2 * I2],
+            [dt**2/2 * I2, dt * I2]
         ])
 
         # Paso de predicción (Tiempo)
@@ -62,18 +61,18 @@ class FiltroKalman():
 
         # Corrección
         self.x_posteriori = self.x_priori + self.K @ self.v
-        self.P_posteriori = (np.eye(6) - self.K @ self.H) @ self.P_priori
+        self.P_posteriori = (np.eye(4) - self.K @ self.H) @ self.P_priori
 
 class FiltroEsqueleto:
 
-    def __init__(self, n_puntos : int = 33) -> None:
-        self.n_puntos = 33
-        self.filtros : list[FiltroKalman | None] = [None] * 33
+    def __init__(self, n_puntos : int = 26) -> None:
+        self.n_puntos = n_puntos
+        self.filtros : list[FiltroKalman | None] = [None] * n_puntos
         self.n_pred = [0] * n_puntos # Predicciones sin medida
         self.reiniciar()
 
     def reiniciar(self) -> None:
-        self.filtros : list[FiltroKalman | None] = [None] * 33
+        self.filtros : list[FiltroKalman | None] = [None] * self.n_puntos
         self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
         self.t_ultimo : float | None = None
 
@@ -84,7 +83,7 @@ class FiltroEsqueleto:
         dt = 0.0 if self.t_ultimo is None else t - self.t_ultimo
         self.t_ultimo = t
 
-        salida = np.full((len(self.filtros), 3), np.nan) # np.nan es un punto perdido
+        salida = np.full((len(self.filtros), 2), np.nan) # np.nan es un punto perdido
 
         for i, (y, vis) in enumerate(zip(puntos, visibilidad)):
             filtro = self.filtros[i]
@@ -107,7 +106,7 @@ class FiltroEsqueleto:
                     self.filtros[i] = None
                     continue
 
-            salida[i] = filtro.x_posteriori[:3]
+            salida[i] = filtro.x_posteriori[:2]
         
         return salida
 
@@ -116,8 +115,8 @@ class GestorFiltros:
     def __init__(self):
         self.bancos_filtros : dict[int, FiltroEsqueleto] = defaultdict(FiltroEsqueleto)
 
-    def actualizar(self, id_trackeo : int, esqueleto, t : float, q : float) -> np.ndarray:
-        return self.bancos_filtros[id_trackeo].actualizar(esqueleto, t, q)
+    def actualizar(self, id_trackeo : int, puntos : np.ndarray, visibilidad : np.ndarray, t : float, q : float) -> np.ndarray:
+        return self.bancos_filtros[id_trackeo].actualizar(puntos, visibilidad, t, q)
 
     def limpiar(self, t : float) -> None:
         for tracker_id, filtro in list(self.bancos_filtros.items()):

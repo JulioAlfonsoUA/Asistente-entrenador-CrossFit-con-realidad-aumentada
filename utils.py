@@ -17,16 +17,16 @@ def matriz_de_putitos(landmarks):
     """
     Lista de puntos. Genera una matriz (N, 3)
     """
-    return np.array([[puntos.x, puntos.y, puntos.z] for puntos in landmarks], dtype=np.float64)
+    return np.array(landmarks, dtype=np.float64)
 
 
-def extraer_puntos(landmarks):
+def extraer_puntos(landmarks, visibilidad):
     """
     Devuelve la matriz de puntos y su visibilidad.
     """
 
     puntos = matriz_de_putitos(landmarks)
-    visibilidad = np.array([p.visibility for p in landmarks], dtype=np.float64)
+    visibilidad = np.array(visibilidad, dtype=np.float64)
     
     return puntos, visibilidad
 
