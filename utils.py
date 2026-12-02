@@ -3,6 +3,8 @@ Funciones de propósito general / no específico de ninguna parte
 """
 
 from config import *
+import json
+import re
 import numpy as np
 
 
@@ -70,3 +72,12 @@ def medir_angulos(puntos, pose, visibilidad=None):
             medidos[clave] = teta(*puntos[ids])
     
     return medidos
+
+
+def json_legible(contenido):
+    """
+    JSON con sangría, pero cada lista de números en una sola línea: un punto [x, y] por línea y los scores juntos.
+    Con indent normal cada número iría en su propia línea y el fichero sería ilegible.
+    """
+    texto = json.dumps(contenido, indent=2, ensure_ascii=False)
+    return re.sub(r"\[\s*([-+\d.eE,\s]+?)\s*\]", lambda m: "[" + ", ".join(m.group(1).split()).replace(",,", ",") + "]", texto)
