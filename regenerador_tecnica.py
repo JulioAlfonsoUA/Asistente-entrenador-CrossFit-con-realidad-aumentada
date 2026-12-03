@@ -1,132 +1,131 @@
-import json
+"""
+Genera el JSON de esqueletos de cada vídeo de videos/ y muestra un resumen para revisarlo.
+Uso:  python regenerador_tecnica.py [snatch ...] [--nuevo] [--revision] [--modo=lightweight]
+"""
 import sys
 from pathlib import Path
-from registrador_tecnica import registrar_pose_desde_imagen
-from utils import MODEL_PATH, ANGULOS
+import numpy as np
+from registrador_tecnica import crear_modelo, registrar_tecnica_desde_video
+from config import NOMBRES, MIN_VISIBILIDAD
 
-EXTENSIONES = (".jpg", ".jpeg", ".png") # Extensiones permitidas
+EXTENSIONES = (".mp4", ".mov", ".avi", ".mkv", ".webm") # Extensiones permitidas
 
-PESOS_GENERALES = {"tobillo": 0.5, "cabeza_tronco": 0.5} # Pesos para angulos irregulares / imprecisos
-CONFIG_POSES = {
-    "facil/default": {"pesos": {"hombro": 2, "codo": 1.5}},
-    "facil/p1": {"pesos": {"rodilla": 3, "cadera": 2, "hombro": 2}},
-    "facil/p2": {"pesos": {"rodilla": 2, "hombro": 2, "cadera": 1.5}},
-    "facil/p3": {"pesos": {"rodilla": 2.5, "cadera": 2.5, "hombro": 1.5}},
-    "facil/p4": {"pesos": {"cadera": 3, "hombro": 2, "rodilla": 1.5}},
-    "medio/default": {"pesos": {"cadera": 2.5, "rodilla": 2, "hombro": 2}},
-    "medio/p1": {"pesos": {"cadera": 3, "rodilla": 2, "hombro": 1.5}},
-    "medio/p2": {"pesos": {"cadera": 3, "hombro": 2, "codo": 1.5, "rodilla": 0.5}},
-    "medio/p3": {"pesos": {"cadera": 2, "hombro": 2, "rodilla": 1.5}},
-    "medio/p4": {"pesos": {"rodilla": 2, "cadera": 2, "hombro": 1}},
-    "dificil/default": {"pesos": {"cadera": 3, "hombro": 2, "rodilla": 1.5}},
-    "dificil/p1": {"pesos": {"rodilla": 2, "cadera": 2, "codo": 1.5, "hombro": 1.5}},
-    "dificil/p2": {"pesos": {"rodilla": 2.5, "cadera": 2}},
-    "dificil/p3": {"pesos": {"cadera": 3, "rodilla": 2, "hombro": 0.5, "codo": 0.5, "cabeza_tronco": 0.25}},
-    "dificil/p4": {"pesos": {"cadera": 2.5, "hombro": 2.5, "rodilla": 1.5}},
+# Tramos de cada vídeo (segundos). La clave es el nombre del fichero sin extensión.
+# Lo que queda fuera de los tramos (cambios de plano) no se procesa.
+CONFIG_TECNICAS = {
+    "snatch": {"tramos": [
+        {"vista": "frontal", "inicio": 1, "fin": 19},
+        {"vista": "lateral", "inicio": 21, "fin": 43},
+        {"vista": "frontal", "inicio": 45, "fin": 64},
+    ]},
+    "push_up": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 8},
+        {"vista": "lateral", "inicio": 9, "fin": 17},
+        {"vista": "frontal", "inicio": 18, "fin": 28}
+    ]},
+    "pull_up": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 9},
+        {"vista": "lateral", "inicio": 10, "fin": 16},
+        {"vista": "frontal", "inicio": 17, "fin": 26}
+    ]},
+    "hang_power_clean": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 20},
+        {"vista": "lateral", "inicio": 21, "fin": 55},
+        {"vista": "frontal", "inicio": 56, "fin": 61}
+    ]},
+    "dumbdell_snatch": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 15},
+        {"vista": "lateral", "inicio": 15.5, "fin": 50},
+        {"vista": "frontal", "inicio": 50.4, "fin": 59.6}
+    ]},
+    "deadlift": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 14.8},
+        {"vista": "lateral", "inicio": 15, "fin": 44.5},
+        {"vista": "frontal", "inicio": 45, "fin": 54.6}
+    ]},
+    "back_squat": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 24.8},
+        {"vista": "lateral", "inicio": 25, "fin": 49.8},
+        {"vista": "frontal", "inicio": 50, "fin": 60}
+    ]},
+    "air_squat": {"tramos": [
+        {"vista": "frontal", "inicio": 1, "fin": 8},
+        {"vista": "lateral", "inicio": 9, "fin": 26},
+        {"vista": "frontal", "inicio": 26.8, "fin": 37.5}
+    ]}
 }
 
-def buscar_imagen(clave_pose):
+
+def resumen(contenido):
     """
-    Busca la imagen de la posición.
+    Resumen por tramo para revisarlo a ojo: fotogramas, confianza y puntos poco fiables.
     """
-    base = Path("media") / clave_pose
+    lineas = []
+    for tramo in contenido["tramos"]:
+        frames = tramo["frames"]
+        if not frames:
+            lineas.append(f"    {tramo['vista']:<8} {tramo['inicio']}-{tramo['fin']} s: SIN FOTOGRAMAS, revisad los tiempos")
+            continue
 
-    for extension in EXTENSIONES:
-        if base.with_suffix(extension).exists():
-            return base.with_suffix(extension)
-    
-    return None
+        scores = np.array([f["score"] for f in frames]) # (F, 26)
+        fiables = (scores >= MIN_VISIBILIDAD).mean(axis=0)
+        flojos = [f"{NOMBRES[i]} {100 * fiables[i]:.0f}%" for i in np.argsort(fiables)[:4] if fiables[i] < 0.9]
+        lineas.append(
+            f"    {tramo['vista']:<8} {frames[0]['t']:.1f}-{frames[-1]['t']:.1f} s  {len(frames)} frames  "
+            f"score mediano {np.median(scores):.2f}" + (f"  | puntos < {MIN_VISIBILIDAD}: " + ", ".join(flojos) if flojos else "")
+        )
+    return "\n".join(lineas)
 
 
-def cargar_postura_antigua(ruta_json):
+def regenerar(video, modelo, modo, nuevo=False, revision=False):
     """
-    Carga la postura antigua.
+    Genera el JSON de un vídeo. Si ya existe no lo repite (es lento) salvo con --nuevo.
     """
-    if not ruta_json.exists():
-        return None
-    
-    with ruta_json.open(encoding="utf-8") as f:
-        return json.load(f)["postura"]
+    ruta_json = Path("jason") / "tecnicas" / f"{video.stem}.json"
+    if ruta_json.exists() and not nuevo:
+        return f"{ruta_json} ya existe (usa --nuevo para repetirlo)"
 
-
-def regenerar(imagen, nuevo=False):
-    """
-    Genera el JSON de una imagen y devuelve un resumen de los ángulos para revisarlo a ojo
-    """
-    clave_pose = f"{imagen.parent.name}/{imagen.stem}"
-    ruta_json = Path("jason") / imagen.parent.name / f"{imagen.stem}.json"
-    antigua = None if nuevo else cargar_postura_antigua(ruta_json)
-    config = CONFIG_POSES.get(clave_pose, {})
-
-    if antigua and antigua.get("no_regenerar"):
-        return f"{ruta_json} (no_regenerar)"
-
-    if antigua:
-        relevantes = [c for c, d in antigua["angulos"].items() if d.get("objetivo") is not None or d.get("tol") is not None]
-    else:
-        relevantes = config.get("relevantes")
-    
-    relevantes = relevantes or list(ANGULOS["angulos"].keys())
+    config = CONFIG_TECNICAS.get(video.stem, {})
+    ruta_revision = Path("revision") / f"{video.stem}_esqueleto.mp4" if revision else None
 
     try:
-        contenido = registrar_pose_desde_imagen(
-            ruta_imagen=imagen,
+        contenido = registrar_tecnica_desde_video(
+            ruta_video=video,
             ruta_salida_json=ruta_json,
-            nombre_pose=antigua.get("nombre", clave_pose) if antigua else clave_pose,
-            articulaciones_relevantes=relevantes,
-            mantener_s=antigua.get("mantener_s", 10) if antigua else 10,
-            pesos={**PESOS_GENERALES, **config.get("pesos", {})},
+            nombre_tecnica=video.stem,
+            modelo=modelo,
+            modo=modo,
+            tramos=config.get("tramos"),
+            ruta_revision=ruta_revision,
         )
     except ValueError as e:
-        return f"ERROR {imagen}: {e}"
+        return f"ERROR {video}: {e}"
 
-    angulos = contenido["postura"]["angulos"]
-    if antigua: # se respetan la tolerancia y el peso que ya tuviera cada ángulo
-        for clave in relevantes:
-            for campo in ("tol", "peso"):
-                if antigua["angulos"].get(clave, {}).get(campo) is not None:
-                    angulos[clave][campo] = antigua["angulos"][clave][campo]
-        
-        with ruta_json.open("w", encoding="utf-8") as f:
-            json.dump(contenido, f, indent=2, ensure_ascii=False)
-
-    lineas = []
-    for clave in relevantes:
-        valor = "NO EVALUABLE" if angulos[clave]["objetivo"] is None else f"{angulos[clave]['objetivo']:6.1f}"
-        antes = antigua["angulos"].get(clave, {}).get("objetivo") if antigua else None
-        anterior = f"  (antes {antes})" if antes is not None else ""
-        lineas.append(f"    {clave:<20} {valor}  peso={angulos[clave]['peso']}{anterior}")
-
-    sin_medir = [c for c in relevantes if angulos[c]["objetivo"] is None]
-    aviso = f"  <-- {len(sin_medir)} sin medir, revisadla" if sin_medir else ""
-    estado = "ACTUALIZADA" if antigua else "NUEVA"
-    return f"{estado} {ruta_json} <- {imagen}{aviso}\n" + "\n".join(lineas)
+    aviso = "  <-- sin tramos en CONFIG_TECNICAS: vídeo entero como vista 'desconocida'" if "tramos" not in config else ""
+    extra = f"\n    revisión: {ruta_revision}" if ruta_revision else ""
+    return f"NUEVA {ruta_json} <- {video}{aviso}\n" + resumen(contenido) + extra
 
 
-def main(poses=None, nuevo=False):
-    if poses:
-        imagenes = []
-        for clave in poses:
-            imagen = buscar_imagen(clave)
-            if imagen is None:
-                print(f"No existe ninguna imagen media/{clave}{{{','.join(EXTENSIONES)}}}")
-            else:
-                imagenes.append(imagen)
-    else:
-        imagenes = sorted(p for p in Path("media").glob("*/*") if p.suffix.lower() in EXTENSIONES)
+def main(tecnicas=None, nuevo=False, revision=False, modo="performance"):
+    videos = sorted(p for p in Path("videos").glob("*") if p.suffix.lower() in EXTENSIONES)
+    if tecnicas:
+        videos = [v for v in videos if v.stem in tecnicas]
+        for falta in set(tecnicas) - {v.stem for v in videos}:
+            print(f"No existe ningún vídeo videos/{falta}{{{','.join(EXTENSIONES)}}}")
 
-    if not imagenes:
-        print("No hay imágenes que procesar")
+    if not videos:
+        print("No hay vídeos que procesar")
         return
 
-    for imagen in imagenes:
-        print(regenerar(imagen, nuevo=nuevo))
+    modelo, dispositivo = crear_modelo(modo)
+    print(f"RTMPose BodyWithFeet ({modo}) en {dispositivo}")
 
-    sin_config = [f"{i.parent.name}/{i.stem}" for i in imagenes if f"{i.parent.name}/{i.stem}" not in CONFIG_POSES]
-    if sin_config:
-        print("\nSin pesos específicos en CONFIG_POSES (solo PESOS_GENERALES):", ", ".join(sin_config))
+    for video in videos:
+        print(regenerar(video, modelo, modo, nuevo=nuevo, revision=revision))
 
 
 if __name__ == "__main__":
     argumentos = sys.argv[1:]
-    main([a for a in argumentos if not a.startswith("--")], nuevo="--nuevo" in argumentos) # Puedes indicarle por argumentos exatamente qué imagenes quieres cargar
+    modo = next((a.split("=", 1)[1] for a in argumentos if a.startswith("--modo=")), "performance")
+    main([a for a in argumentos if not a.startswith("--")], nuevo="--nuevo" in argumentos,
+         revision="--revision" in argumentos, modo=modo) # Puedes indicarle por argumentos exactamente qué vídeos quieres procesar
