@@ -73,8 +73,6 @@ def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=N
     """
     Dibuja huesos y puntos del esqueleto.
     """
-    alto, ancho = frame.shape[0], frame.shape[1]
-
     puntos = [(int(x), int(y)) for x, y in landmarks]
     visibles = [v >= MIN_VISIBILIDAD for v in visibilidad]
 
@@ -85,6 +83,8 @@ def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=N
     color_por_angulo, color_por_vertice = {}, {}
     for i, punto in enumerate(puntos): # Dibuja cada vértice
         if visibles[i]:
+            if punto[0] <= 0 and punto[1] <= 0:
+                print("QUE COÑO TE PASA", i, punto, visibilidad[i])
             cv2.circle(frame, punto, 4, color_por_vertice.get(i, COLOR_PUNTO_PREDETERMINADO), -1)
 
     if medidos is None:
@@ -141,11 +141,8 @@ def main():
             filtrado = filtro.actualizar(puntos, visibilidad, t)
             visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
 
-            if np.isnan(filtrado).any():
-                print("NaN en:", np.where(np.isnan(filtrado).any(axis=1))[0])
-
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
-            dibujar_esqueleto(frame, np.nan_to_num(filtrado), scores[persona], medidos)
+            dibujar_esqueleto(frame, np.nan_to_num(filtrado), visibilidad, medidos)
             
             cv2.imshow("Esqueleto", frame)
 

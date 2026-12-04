@@ -15,7 +15,7 @@ sigma_v = 1400 #px/s
 Q_MIN = 0.1
 BETA = 4
 
-UMBRAL_MAHALANOBIS = 9.21 # 95% de confiaza con 2 grados de libertad (x,y)
+UMBRAL_MAHALANOBIS = 13.82 # 95% de confiaza con 2 grados de libertad (x,y)
 
 
 
@@ -63,7 +63,8 @@ MAX_HUECO = 2
 
 MIN_VISIBILIDAD = 0.4 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
-MAX_PREDICCIONES = 5 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
+MAX_PREDICCIONES = 2 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
+MAX_RECHAZOS = 5 # Maximas medidas rechazadas permitidas de un punto antes de borrar su filtro.
 
 # BGR (por alguna razón)
 COLOR_HUESO = (255, 0, 0)

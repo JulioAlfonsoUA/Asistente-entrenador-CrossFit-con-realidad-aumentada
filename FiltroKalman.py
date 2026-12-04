@@ -11,7 +11,7 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS
+from config import MAX_RECHAZOS, rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS
 from utils import q
 from collections import defaultdict
 
@@ -80,8 +80,6 @@ class FiltroEsqueleto:
 
     def __init__(self, n_puntos : int = 26) -> None:
         self.n_puntos = n_puntos
-        self.filtros : list[FiltroKalman | None] = [None] * n_puntos
-        self.n_pred = [0] * n_puntos # Predicciones sin medida
         self.reiniciar()
 
     def reiniciar(self) -> None:
@@ -97,28 +95,27 @@ class FiltroEsqueleto:
         self.t_ultimo = t
 
         salida = np.full((len(self.filtros), 2), np.nan) # np.nan es un punto perdido
-
         for i, (y, vis) in enumerate(zip(puntos, visibilidad)):
             filtro = self.filtros[i]
 
             if filtro is None: # Si no existe un filtro para este punto
-                if vis > MIN_VISIBILIDAD: # Y es visible
+                if vis >= MIN_VISIBILIDAD: # Y es visible
                     self.filtros[i] = FiltroKalman(y)
                     self.n_pred[i] = 0
                     salida[i] = y
                 continue
 
             filtro.predecir(dt, q(np.linalg.norm(filtro.x_posteriori[2:]))) # la función q recibe la velocidad global
-            if vis > MIN_VISIBILIDAD and filtro.corregir(y): # Solo corregir si la medida es fiable
+            if vis >= MIN_VISIBILIDAD and filtro.corregir(y): # Solo corregir si la medida es fiable o visible
                 self.n_pred[i] = 0
-
+                salida[i] = filtro.x_posteriori[:2]
             else:
+                if vis >= MIN_VISIBILIDAD: # Si el punto no es visible, se considera perdido y se descarta el filtro
+                    print("Punto perdido por distancia:", i, filtro.x_posteriori[:2], vis)
                 self.n_pred[i] += 1
                 if self.n_pred[i] > MAX_PREDICCIONES: # Si hay demasiadas predicciones en ese punto sin corregir, se borra el filtro
                     self.filtros[i] = None
                     continue
-
-            salida[i] = filtro.x_posteriori[:2]
         
         return salida
 
