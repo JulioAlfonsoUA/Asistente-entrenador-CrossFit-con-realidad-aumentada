@@ -109,32 +109,32 @@ def crear_modelo(modo="performance"):
     dispositivo = "cuda" if "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
     return BodyWithFeet(mode=modo, backend="onnxruntime", device=dispositivo), dispositivo
 
-def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=None):
+def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, colores_angulo=None, umbral=MIN_VISIBILIDAD):
     """
-    Dibuja huesos y puntos del esqueleto.
+    Devuelve una COPIA del frame con huesos, puntos y (opcional) ángulos dibujados, como rtmlib.draw_skeleton.
+    Los puntos con visibilidad < umbral o NaN no se dibujan. colores_angulo: {clave_angulo: color BGR}.
     """
-    puntos = [(int(x), int(y)) for x, y in landmarks]
-    visibles = [v >= MIN_VISIBILIDAD for v in visibilidad]
+    imagen = frame.copy()
+    landmarks = np.asarray(landmarks, dtype=np.float64)
+    visibles = (np.asarray(visibilidad) >= umbral) & np.isfinite(landmarks).all(axis=1)
+    puntos = [tuple(int(round(c)) for c in p) if v else None for p, v in zip(landmarks, visibles)]
+    colores_angulo = colores_angulo or {}
 
-    for i, j in CONEXIONES: # Dibuja los huesos
+    for i, j in CONEXIONES:  # huesos
         if visibles[i] and visibles[j]:
-            cv2.line(frame, puntos[i], puntos[j], COLOR_HUESO, 2)
+            cv2.line(imagen, puntos[i], puntos[j], COLOR_HUESO, 2, cv2.LINE_AA)
 
-    color_por_angulo, color_por_vertice = {}, {}
-    for i, punto in enumerate(puntos): # Dibuja cada vértice
-        if visibles[i]:
-            if punto[0] <= 0 and punto[1] <= 0:
-                print("QUE COÑO TE PASA", i, punto, visibilidad[i])
-            cv2.circle(frame, punto, 4, color_por_vertice.get(i, COLOR_PUNTO_PREDETERMINADO), -1)
+    for p in puntos:  # vértices
+        if p is not None:
+            cv2.circle(imagen, p, 4, COLOR_PUNTO_PREDETERMINADO, -1, cv2.LINE_AA)
 
-    if medidos is None:
-        return
-
-    for vertice, lineas in etiquetas_vertices(medidos).items(): # Texto de cada vértice
-        if visibles[vertice]:
-            x, y = puntos[vertice]
-            for n, (clave, texto) in enumerate(lineas):
-                escribir(frame, texto, x + 8, y - 6 + 16 * n, color_por_angulo.get(clave, COLOR_TEXTO))
+    if medidos:  # texto de los ángulos
+        for vertice, lineas in etiquetas_vertices(medidos).items():
+            if visibles[vertice]:
+                x, y = puntos[vertice]
+                for n, (clave, texto) in enumerate(lineas):
+                    escribir(imagen, texto, x + 8, y - 6 + 16 * n, colores_angulo.get(clave, COLOR_TEXTO))
+    return imagen
 
 def etiquetas_vertices(medidos):
     """

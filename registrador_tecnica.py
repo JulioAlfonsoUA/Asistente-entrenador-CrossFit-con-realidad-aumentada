@@ -70,6 +70,8 @@ def detectar_secuencia(ruta_video : str, modelo, tramos : dict = None, ruta_revi
 
             t = captura.get(cv2.CAP_PROP_POS_MSEC) / 1000
             i = tramo_exacto(t, tramos)
+            if i is None:
+                continue
 
             keypoints, scores = modelo(frame)
             persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
@@ -86,7 +88,7 @@ def detectar_secuencia(ruta_video : str, modelo, tramos : dict = None, ruta_revi
 
             salida[i]["frames"].append({
                 "t" : round(t, 3),
-                "XY" : np.round(filtrado, 1).tolist(),
+                "XY" : np.round(np.nan_to_num(filtrado), 1).tolist(),
                 "score" : np.round(visibilidad, 3).tolist()
             })
 
@@ -94,6 +96,8 @@ def detectar_secuencia(ruta_video : str, modelo, tramos : dict = None, ruta_revi
         captura.release()
         if ruta_revision:
             revision.release()
+
+    return salida, ancho, alto, fps
 
 def tramo_exacto(t : float, tramos : dict):
     for i, tramo in enumerate(tramos):

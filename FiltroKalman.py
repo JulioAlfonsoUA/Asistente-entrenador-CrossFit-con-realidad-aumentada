@@ -11,7 +11,7 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import MAX_RECHAZOS, V_LIM, rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS, NOMBRES
+from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, NOMBRES
 from utils import q
 from collections import defaultdict
 
@@ -79,9 +79,6 @@ class FiltroEsqueleto:
         self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
         self.t_ultimo : float | None = None
 
-    def _velocidad_razonable(self, velocidades : np.ndarray) -> bool:
-        return all(np.linalg.norm(vel) < V_LIM for vel in velocidades)
-
     def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
             self.reiniciar()
@@ -99,12 +96,13 @@ class FiltroEsqueleto:
                     self.n_pred[i] = 0
                     salida[i] = y
                 continue
-
+            
             filtro.predecir(dt, q(np.linalg.norm(filtro.x_posteriori[2:]))) # la función q recibe la velocidad global
-            if vis >= MIN_VISIBILIDAD and self._velocidad_razonable(filtro.x_priori[2:]): # Solo corregir si la medida es fiable o visible
+            if vis >= MIN_VISIBILIDAD: # Solo corregir si la medida es visible
                 filtro.corregir(y)
                 self.n_pred[i] = 0
                 salida[i] = filtro.x_posteriori[:2]
+            
             else:
                 if vis >= MIN_VISIBILIDAD: # Si el punto no es visible, se considera perdido y se descarta el filtro
                     print("Punto perdido por velocidad:", NOMBRES[i], filtro.x_posteriori[:], vis)

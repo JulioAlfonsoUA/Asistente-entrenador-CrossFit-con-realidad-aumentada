@@ -14,8 +14,6 @@ rx, ry = 15.0, 15.0 # px²
 # Incertidumbre en el primer fotograma (hecha a mano)
 sigma_v = 1400 #px/s
 
-V_LIM = 500 # px/s
-
 Q_MIN = 0.1
 BETA = 4
 
