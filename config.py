@@ -7,11 +7,15 @@ Variables globales (ya sea configuraciones, variables matemáticas, etc)
 # |_________________________________|
 
 # Rudio esqueleto por cada eje
-rx, ry = 4.0, 4.0 # px²
+rx, ry = 15.0, 15.0 # px²
 
 # Incertidumbre en el primer fotograma (hecha a mano)
 sigma_v = 1400 #px/s
 
+Q_MIN = 0.1
+BETA = 4
+
+UMBRAL_MAHALANOBIS = 9.21 # 95% de confiaza con 2 grados de libertad (x,y)
 
 
 
@@ -54,7 +58,6 @@ NOMBRES_EN_PANTALLA = {"rodilla", "cadera", "tobillo", "hombro", "codo"} # Nombr
 MODEL_PATH = "models/pose_landmarker_full.task" # Por el momento solo está Mediapipe
 CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
 
-Q_PREDETERMINADO = 1.33
 MAX_AUSENCIA = 2
 MAX_HUECO = 2
 

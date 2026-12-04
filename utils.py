@@ -9,6 +9,24 @@ import numpy as np
 import onnxruntime
 from rtmlib import BodyWithFeet
 
+q = lambda v: Q_MIN * (1 + BETA * np.square(np.abs(v)))
+
+def rotacion_rodrigues(eje, angulo):
+    ex, ey, ez = np.asarray(eje, dtype=np.float64) / np.linalg.norm(eje) # Normalización del eje
+    c, s = np.cos(np.radians(angulo)), np.sin(np.radians(angulo))
+    return np.array([
+        [c + ex * ex * (1 - c), ex * ey * (1 - c) - ez * s, ex * ez * (1 - c) + ey * s],
+        [ey * ex * (1 - c) + ez * s, c + ey * ey * (1 - c), ey * ez * (1 - c) - ex * s],
+        [ez * ex * (1 - c) - ey * s, ez * ey * (1 - c) + ex * s, c + ez * ez * (1 - c)],
+    ])
+
+def rotacion_proyeccionXY(puntos, yaw, pitch=0.0, roll=0.0):
+    """
+    Gira la plantilla para verla desde (yaw, pitch, roll) y la proyecta sobre XY.
+    """
+    R = rotacion_rodrigues((0, 0, 1), roll) @ rotacion_rodrigues((1, 0, 0), pitch) @ rotacion_rodrigues((0, 1, 0), yaw)
+    puntos = np.asarray(puntos, dtype=np.float64)
+    return (puntos @ R.T)[..., :2]
 
 def indice(p):
     """

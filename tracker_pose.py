@@ -10,7 +10,7 @@ from rtmlib import BodyWithFeet
 from rtmlib.visualization.skeleton import halpe26
 from config import (
     COLOR_AMARILLO, COLOR_PUNTO_CORRECTO, COLOR_PUNTO_INCORRECTO, COLOR_HUESO, COLOR_PUNTO_PREDETERMINADO, MIN_VISIBILIDAD, CAMERA_INDEX,
-    ANGULOS, COLOR_TEXTO, NOMBRES, NOMBRES_EN_PANTALLA, Q_PREDETERMINADO
+    ANGULOS, COLOR_TEXTO, NOMBRES, NOMBRES_EN_PANTALLA
 )
 from utils import extraer_puntos, medir_angulos, indice
 from FiltroKalman import FiltroEsqueleto
@@ -138,11 +138,14 @@ def main():
 
             persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
             puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
-            filtrado = filtro.actualizar(puntos, visibilidad, t, Q_PREDETERMINADO)
+            filtrado = filtro.actualizar(puntos, visibilidad, t)
             visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
 
+            if np.isnan(filtrado).any():
+                print("NaN en:", np.where(np.isnan(filtrado).any(axis=1))[0])
+
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
-            dibujar_esqueleto(frame, keypoints[persona], scores[persona], medidos)
+            dibujar_esqueleto(frame, np.nan_to_num(filtrado), scores[persona], medidos)
             
             cv2.imshow("Esqueleto", frame)
 

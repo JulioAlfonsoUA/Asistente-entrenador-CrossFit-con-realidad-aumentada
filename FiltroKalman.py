@@ -1,7 +1,7 @@
 """
 Codigo destinado al diseño manual del Filtro de Kalman. Se emplea como suavizador frente a las turbulencias del 
-esqueleto. Contiene como vector de estado del sistema tanto cada coordenada del plano (x,y,z) como su grado de 
-variación (dx, dy, dz).
+esqueleto. Contiene como vector de estado del sistema tanto cada coordenada del plano (x,y) como su grado de 
+variación (dx, dy).
 
 Comparará la nueva medición de los puntos del esquelto con los puntos estimados del modelo según su posición y
 velocidades anteriores.
@@ -11,7 +11,8 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA
+from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS
+from utils import q
 from collections import defaultdict
 
 class FiltroKalman():
@@ -33,7 +34,7 @@ class FiltroKalman():
             [np.zeros((2, 2)), sigma_v**2 * np.eye(2)] # Calcular sigma_v COMO SEA
         ])
 
-    def predecir(self, dt : float, q : float) -> None:
+    def predecir(self, dt : float, q_valor : float) -> None:
         # Creación de matrices temporales
         I2 = np.eye(2)
         self.F = np.block([
@@ -41,7 +42,7 @@ class FiltroKalman():
             [np.zeros((2,2)), I2]
         ])
         # Este es el modelo de ruido blanco continuo de aceleración
-        self.Q = q * np.block([
+        self.Q = q_valor * np.block([
             [dt**3/3 * I2, dt**2/2 * I2],
             [dt**2/2 * I2, dt * I2]
         ])
@@ -50,11 +51,21 @@ class FiltroKalman():
         self.x_priori = self.F @ self.x_posteriori
         self.P_priori = self.F @ self.P_posteriori @ self.F.T + self.Q
 
-    def corregir(self, y : np.ndarray) -> None:
+        # Se asume temporalmente que la predicción es correcta hasta que se reciba una medida que la corrija
+        self.x_posteriori = self.x_priori
+        self.P_posteriori = self.P_priori
+
+    def corregir(self, y : np.ndarray) -> bool:
         # Paso de corrección (Medida)
         # Medición
         self.v = y - self.H @ self.x_priori
         self.S = self.H @ self.P_priori @ self.H.T + self.R
+
+        # NIS para evaluar la consistencia
+        # Si es demasiado alto, la medida difiere mucho de la predicción y se descarta
+        self.nis = np.float64(self.v @ np.linalg.solve(self.S, self.v))
+        if self.nis > UMBRAL_MAHALANOBIS:
+            return False
 
         # Ganancia de Kalman
         self.K = self.P_priori @ self.H.T @ np.linalg.inv(self.S)
@@ -62,6 +73,8 @@ class FiltroKalman():
         # Corrección
         self.x_posteriori = self.x_priori + self.K @ self.v
         self.P_posteriori = (np.eye(4) - self.K @ self.H) @ self.P_priori
+
+        return True
 
 class FiltroEsqueleto:
 
@@ -76,7 +89,7 @@ class FiltroEsqueleto:
         self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
         self.t_ultimo : float | None = None
 
-    def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float, q : float) -> np.ndarray:
+    def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
             self.reiniciar()
 
@@ -95,9 +108,8 @@ class FiltroEsqueleto:
                     salida[i] = y
                 continue
 
-            filtro.predecir(dt, q)
-            if vis > MIN_VISIBILIDAD: # Solo corregir si la medida es fiable
-                filtro.corregir(y)
+            filtro.predecir(dt, q(np.linalg.norm(filtro.x_posteriori[2:]))) # la función q recibe la velocidad global
+            if vis > MIN_VISIBILIDAD and filtro.corregir(y): # Solo corregir si la medida es fiable
                 self.n_pred[i] = 0
 
             else:
