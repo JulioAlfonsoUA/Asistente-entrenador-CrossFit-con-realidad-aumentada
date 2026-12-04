@@ -8,93 +8,9 @@ import contextlib
 import onnxruntime
 from rtmlib import BodyWithFeet
 from rtmlib.visualization.skeleton import halpe26
-from config import (
-    COLOR_AMARILLO, COLOR_PUNTO_CORRECTO, COLOR_PUNTO_INCORRECTO, COLOR_HUESO, COLOR_PUNTO_PREDETERMINADO, MIN_VISIBILIDAD, CAMERA_INDEX,
-    ANGULOS, COLOR_TEXTO, NOMBRES, NOMBRES_EN_PANTALLA
-)
-from utils import extraer_puntos, medir_angulos, indice
+from config import CAMERA_INDEX, ANGULOS
+from utils import extraer_puntos, medir_angulos, dibujar_esqueleto
 from FiltroKalman import FiltroEsqueleto
-
-ID_HALPE26 = {p["name"]: p["id"] for p in halpe26["keypoint_info"].values()}
-OCULTAR = {"head", "neck", "hip"}  # puntos virtuales de Halpe26
-ARISTAS_OCULTAS = {("head", "neck"), ("neck", "hip"), ("neck", "left_shoulder"), ("neck", "right_shoulder"),
-                   ("left_hip", "hip"), ("right_hip", "hip"),
-                   ("left_ear", "left_shoulder"), ("right_ear", "right_shoulder")}  # oreja–hombro
-CONEXIONES = [(ID_HALPE26[a], ID_HALPE26[b]) for a, b in (c["link"] for c in halpe26["skeleton_info"].values())
-              if (a, b) not in ARISTAS_OCULTAS] + [(5, 6), (11, 12), (5, 11), (6, 12)]  # torso como en MediaPipe
-def escribir(frame, texto, x, y, color=COLOR_TEXTO):
-    cv2.putText(frame, texto, (x,y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0,0,0), 3, cv2.LINE_AA)
-    cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
-
-def color_angulo(error, tolerancia, tolerancia_minima):
-    """
-    Cambia el color de una arista según el error. Si está a mitad de camino entre
-    fallo total y acierto total, cambia gradualmente su color
-    """
-
-    if error is None or abs(error) >= tolerancia_minima: # Mirar este caso 
-        return COLOR_PUNTO_INCORRECTO
-
-    if abs(error) <= tolerancia:
-        return COLOR_PUNTO_CORRECTO
-
-    t = (abs(error) - tolerancia) / (tolerancia_minima - tolerancia)
-    if t <= 0.5:
-        return gradiente_colores(COLOR_PUNTO_CORRECTO, COLOR_AMARILLO, t * 2.0)
-    
-    else:
-        return gradiente_colores(COLOR_AMARILLO, COLOR_PUNTO_INCORRECTO, (t - 0.5) * 2.0)
-
-def gradiente_colores(color_origen, color_fin, t):
-    return tuple(
-        int(round(c1 + (c2 - c1) * t)) 
-        for c1, c2 in zip(color_origen, color_fin)
-    )
-
-def etiquetas_vertices(medidos):
-    """
-    Textos de los ángulos agrupados por véritice. El nombre del vértice solo se pone en las articulaciones NOMBRES_EN_PANTALLA
-    """
-
-
-    etiquetas = {}
-    for clave, datos in ANGULOS["angulos"].items():
-        vertice = indice(datos["puntos"][1])
-        valor = "--" if medidos.get(clave) is None else f"{medidos[clave]:.0f}"
-
-        tipo = clave.rsplit("_", 1)[0]
-        nombre = NOMBRES[vertice] if tipo in NOMBRES_EN_PANTALLA else tipo.replace("_", "-")
-
-        etiquetas.setdefault(vertice, []).append((clave, f"{nombre} {valor}"))
-
-    return etiquetas
-
-def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=None):
-    """
-    Dibuja huesos y puntos del esqueleto.
-    """
-    puntos = [(int(x), int(y)) for x, y in landmarks]
-    visibles = [v >= MIN_VISIBILIDAD for v in visibilidad]
-
-    for i, j in CONEXIONES: # Dibuja los huesos
-        if visibles[i] and visibles[j]:
-            cv2.line(frame, puntos[i], puntos[j], COLOR_HUESO, 2)
-
-    color_por_angulo, color_por_vertice = {}, {}
-    for i, punto in enumerate(puntos): # Dibuja cada vértice
-        if visibles[i]:
-            if punto[0] <= 0 and punto[1] <= 0:
-                print("QUE COÑO TE PASA", i, punto, visibilidad[i])
-            cv2.circle(frame, punto, 4, color_por_vertice.get(i, COLOR_PUNTO_PREDETERMINADO), -1)
-
-    if medidos is None:
-        return
-
-    for vertice, lineas in etiquetas_vertices(medidos).items(): # Texto de cada vértice
-        if visibles[vertice]:
-            x, y = puntos[vertice]
-            for n, (clave, texto) in enumerate(lineas):
-                escribir(frame, texto, x + 8, y - 6 + 16 * n, color_por_angulo.get(clave, COLOR_TEXTO))
 
 
 def main():
@@ -139,7 +55,7 @@ def main():
             persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
             puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
             filtrado = filtro.actualizar(puntos, visibilidad, t)
-            visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
+            visibilidad = filtro.normalizar_visibilidad(filtrado, visibilidad)
 
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
             dibujar_esqueleto(frame, np.nan_to_num(filtrado), visibilidad, medidos)

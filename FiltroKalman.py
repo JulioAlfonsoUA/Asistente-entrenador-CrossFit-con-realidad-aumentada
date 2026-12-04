@@ -11,7 +11,7 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import MAX_RECHAZOS, rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS
+from config import MAX_RECHAZOS, V_LIM, rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, UMBRAL_MAHALANOBIS, NOMBRES
 from utils import q
 from collections import defaultdict
 
@@ -55,17 +55,11 @@ class FiltroKalman():
         self.x_posteriori = self.x_priori
         self.P_posteriori = self.P_priori
 
-    def corregir(self, y : np.ndarray) -> bool:
+    def corregir(self, y : np.ndarray) -> None:
         # Paso de corrección (Medida)
         # Medición
         self.v = y - self.H @ self.x_priori
         self.S = self.H @ self.P_priori @ self.H.T + self.R
-
-        # NIS para evaluar la consistencia
-        # Si es demasiado alto, la medida difiere mucho de la predicción y se descarta
-        self.nis = np.float64(self.v @ np.linalg.solve(self.S, self.v))
-        if self.nis > UMBRAL_MAHALANOBIS:
-            return False
 
         # Ganancia de Kalman
         self.K = self.P_priori @ self.H.T @ np.linalg.inv(self.S)
@@ -73,8 +67,6 @@ class FiltroKalman():
         # Corrección
         self.x_posteriori = self.x_priori + self.K @ self.v
         self.P_posteriori = (np.eye(4) - self.K @ self.H) @ self.P_priori
-
-        return True
 
 class FiltroEsqueleto:
 
@@ -86,6 +78,9 @@ class FiltroEsqueleto:
         self.filtros : list[FiltroKalman | None] = [None] * self.n_puntos
         self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
         self.t_ultimo : float | None = None
+
+    def _velocidad_razonable(self, velocidades : np.ndarray) -> bool:
+        return all(np.linalg.norm(vel) < V_LIM for vel in velocidades)
 
     def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
@@ -106,12 +101,15 @@ class FiltroEsqueleto:
                 continue
 
             filtro.predecir(dt, q(np.linalg.norm(filtro.x_posteriori[2:]))) # la función q recibe la velocidad global
-            if vis >= MIN_VISIBILIDAD and filtro.corregir(y): # Solo corregir si la medida es fiable o visible
+            if vis >= MIN_VISIBILIDAD and self._velocidad_razonable(filtro.x_priori[2:]): # Solo corregir si la medida es fiable o visible
+                filtro.corregir(y)
                 self.n_pred[i] = 0
                 salida[i] = filtro.x_posteriori[:2]
             else:
                 if vis >= MIN_VISIBILIDAD: # Si el punto no es visible, se considera perdido y se descarta el filtro
-                    print("Punto perdido por distancia:", i, filtro.x_posteriori[:2], vis)
+                    print("Punto perdido por velocidad:", NOMBRES[i], filtro.x_posteriori[:], vis)
+                    print(f"y={y}  pred={filtro.H @ filtro.x_priori}  vel={filtro.x_priori[2:]}  dt={dt:.3f}")
+                    print()
                 self.n_pred[i] += 1
                 if self.n_pred[i] > MAX_PREDICCIONES: # Si hay demasiadas predicciones en ese punto sin corregir, se borra el filtro
                     self.filtros[i] = None
@@ -119,6 +117,10 @@ class FiltroEsqueleto:
         
         return salida
 
+    def normalizar_visibilidad(self, filtrado : np.ndarray, visibilidad : np.ndarray) -> np.ndarray:
+        visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
+        np.clip(visibilidad, 0.0, 1.0)
+        return visibilidad
 class GestorFiltros:
 
     def __init__(self):

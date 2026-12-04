@@ -1,59 +1,66 @@
 """
-Extrae el esqueleto (RTMPose, Halpe26) de cada fotograma de un vídeo de referencia y lo guarda en un JSON.
-Solo se guardan datos crudos (píxeles + scores): el suavizado, la normalización, el recorte de repeticiones
-y la plantilla 3D se hacen después, así no hay que volver a pasar el vídeo por el modelo si cambia algo.
+Extrae el esqueleto RTMpose 2d de cada fotograma de un vídeo de referencia y lo guarda en un JSON.
+Unica y exclusivamente se guardan datos crudos puntos y scores (visibilidad). Se le aplica el suavizado
+porque debe ejecutarse como si fuera en tiempo real.
 """
-import json
-from pathlib import Path
 import cv2
+from pathlib import Path
 import numpy as np
-import onnxruntime
-from rtmlib import BodyWithFeet, draw_skeleton
-from config import NOMBRES, MIN_VISIBILIDAD
-from utils import json_legible
+from FiltroKalman import FiltroEsqueleto
+from config import ANGULOS
+from utils import json_legible, extraer_puntos, dibujar_esqueleto, medir_angulos
 
+def registrar_tecnica_con_video(
+        ruta_video : str, 
+        ruta_json_resultante : str, 
+        nombre_tecnica : str, 
+        modelo, 
+        modo, 
+        tramos : dict = None, 
+        ruta_revision : str = None
+    ) -> dict:
+    """
+    Guarda en un json toda la secuencia de esquueletos del video, separada por tramos.
+    """
+    secuencia, ancho, alto, fps = detectar_secuencia(ruta_video, modelo, tramos, ruta_revision)
 
-def crear_modelo(modo="performance"):
-    """
-    Crea el modelo de pose. Offline usamos 'performance' (YOLOX-x + RTMPose-x 384x288): misma definición Halpe26
-    que el 'lightweight' de tracker_pose.py, pero más preciso. Usa la GPU si onnxruntime la encuentra.
-    """
-    if hasattr(onnxruntime, "preload_dlls"): # Carga las librerías CUDA/cuDNN instaladas con pip (paquetes nvidia-*)
-        onnxruntime.preload_dlls()
-    dispositivo = "cuda" if "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
-    return BodyWithFeet(mode=modo, backend="onnxruntime", device=dispositivo), dispositivo
+    contenido = {
+        "tecnica" : nombre_tecnica,
+        "video" : Path(ruta_video).name,
+        "modo" : modo,
+        "resolucion" : [ancho, alto],
+        "fps" : round(fps, 3),
+        "tramos" : secuencia
+    }
 
+    salida = Path(ruta_json_resultante)
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    with salida.open("w", encoding="utf-8") as f:
+        f.write(json_legible(contenido))
 
-def tramo_de(t, tramos):
-    """
-    Devuelve el índice del tramo al que pertenece el instante t (en segundos) o None si cae fuera de todos
-    (p. ej. mientras el vídeo cambia de vista).
-    """
-    for i, tramo in enumerate(tramos):
-        if tramo["inicio"] <= t <= tramo["fin"]:
-            return i
-    return None
+    return contenido
 
+def detectar_secuencia(ruta_video : str, modelo, tramos : dict = None, ruta_revision : Path = None):
+    """
+    Se genera el esqueleto por cada fotograma del video. 
+    ruta_revision guarda el video con el esqueleto dibujado para trazabilidad.
+    """
 
-def detectar_secuencia(ruta_video, modelo, tramos=None, ruta_revision=None):
-    """
-    Pasa el modelo por cada fotograma de los tramos indicados. Sin cv2.flip: el espejo solo es para la webcam.
-    Si se da ruta_revision, guarda un vídeo con el esqueleto dibujado para comprobarlo a ojo.
-    """
     captura = cv2.VideoCapture(str(ruta_video))
     if not captura.isOpened():
-        raise ValueError(f"No se puede abrir el vídeo {ruta_video}")
+        raise ValueError(f"No se pudo abrir el video {ruta_video}")
 
     fps = captura.get(cv2.CAP_PROP_FPS)
     ancho = int(captura.get(cv2.CAP_PROP_FRAME_WIDTH))
     alto = int(captura.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    tramos = tramos or [{"vista": "desconocida", "inicio": 0, "fin": float("inf")}]
-    salida = [{**tramo, "frames": []} for tramo in tramos]
+    tramos = tramos or [{"vista" : "?????", "inicio" : 0, "fin" : float("inf")}]
+    salida = [{**tramo, "frames" : []} for tramo in tramos]
 
-    revision = None
-    if ruta_revision is not None:
+    if ruta_revision:
         Path(ruta_revision).parent.mkdir(parents=True, exist_ok=True)
         revision = cv2.VideoWriter(str(ruta_revision), cv2.VideoWriter_fourcc(*"mp4v"), fps or 30, (ancho, alto))
+
+    filtro = FiltroEsqueleto()
 
     try:
         while True:
@@ -61,51 +68,36 @@ def detectar_secuencia(ruta_video, modelo, tramos=None, ruta_revision=None):
             if not ok:
                 break
 
-            t = captura.get(cv2.CAP_PROP_POS_MSEC) / 1000 # tiempo real del fotograma (fps variables / duplicados)
-            i = tramo_de(t, tramos)
-            if i is None:
-                continue
+            t = captura.get(cv2.CAP_PROP_POS_MSEC) / 1000
+            i = tramo_exacto(t, tramos)
 
-            keypoints, scores = modelo(frame) # (N, 26, 2) en píxeles de la imagen completa y (N, 26)
-            persona = int(np.argmax(scores.mean(axis=1))) # Solo hay una persona: la de mayor confianza
+            keypoints, scores = modelo(frame)
+            persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
+
+            puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
+            filtrado = filtro.actualizar(puntos, visibilidad, t)
+            visibilidad = filtro.normalizar_visibilidad(filtrado, visibilidad)
+
+            if ruta_revision:
+                medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
+                dibujo = dibujar_esqueleto(frame, filtrado, visibilidad, medidos)
+                cv2.putText(dibujo, f"{salida[i]['vista']}          t={t:.2f}s", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+                revision.write(dibujo)
 
             salida[i]["frames"].append({
-                "t": round(t, 3),
-                "xy": np.round(keypoints[persona], 1).tolist(),
-                "score": np.round(scores[persona], 3).tolist(),
+                "t" : round(t, 3),
+                "XY" : np.round(filtrado, 1).tolist(),
+                "score" : np.round(visibilidad, 3).tolist()
             })
 
-            if revision is not None:
-                dibujo = draw_skeleton(frame.copy(), keypoints[persona:persona + 1], scores[persona:persona + 1], kpt_thr=MIN_VISIBILIDAD)
-                cv2.putText(dibujo, f"{salida[i]['vista']}  t={t:.2f}s", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-                revision.write(dibujo)
     finally:
         captura.release()
-        if revision is not None:
+        if ruta_revision:
             revision.release()
 
-    return salida, ancho, alto, fps
+def tramo_exacto(t : float, tramos : dict):
+    for i, tramo in enumerate(tramos):
+        if tramo["inicio"] <= t <= tramo["fin"]:
+            return i
 
-
-def registrar_tecnica_desde_video(ruta_video, ruta_salida_json, nombre_tecnica, modelo, modo, tramos=None, ruta_revision=None):
-    """
-    Guarda en un JSON la secuencia de esqueletos del vídeo, separada por tramos (vista frontal / lateral).
-    """
-    secuencia, ancho, alto, fps = detectar_secuencia(ruta_video, modelo, tramos, ruta_revision)
-
-    contenido = {
-        "tecnica": nombre_tecnica,
-        "video": Path(ruta_video).name,
-        "modelo": {"libreria": "rtmlib", "clase": "BodyWithFeet", "modo": modo, "formato": "halpe26"},
-        "resolucion": [ancho, alto],
-        "fps": round(fps, 3),
-        "puntos": NOMBRES, # orden de las filas de "xy" y "score"
-        "tramos": secuencia,
-    }
-
-    salida = Path(ruta_salida_json)
-    salida.parent.mkdir(parents=True, exist_ok=True)
-    with salida.open("w", encoding="utf-8") as f:
-        f.write(json_legible(contenido))
-
-    return contenido
+    return None

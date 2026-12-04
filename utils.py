@@ -3,10 +3,8 @@ Funciones de propósito general / no específico de ninguna parte
 """
 
 from config import *
-import json
-import re
+import json, re, onnxruntime, cv2
 import numpy as np
-import onnxruntime
 from rtmlib import BodyWithFeet
 
 q = lambda v: Q_MIN * (1 + BETA * np.square(np.abs(v)))
@@ -110,3 +108,76 @@ def crear_modelo(modo="performance"):
         onnxruntime.preload_dlls()
     dispositivo = "cuda" if "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
     return BodyWithFeet(mode=modo, backend="onnxruntime", device=dispositivo), dispositivo
+
+def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion=None):
+    """
+    Dibuja huesos y puntos del esqueleto.
+    """
+    puntos = [(int(x), int(y)) for x, y in landmarks]
+    visibles = [v >= MIN_VISIBILIDAD for v in visibilidad]
+
+    for i, j in CONEXIONES: # Dibuja los huesos
+        if visibles[i] and visibles[j]:
+            cv2.line(frame, puntos[i], puntos[j], COLOR_HUESO, 2)
+
+    color_por_angulo, color_por_vertice = {}, {}
+    for i, punto in enumerate(puntos): # Dibuja cada vértice
+        if visibles[i]:
+            if punto[0] <= 0 and punto[1] <= 0:
+                print("QUE COÑO TE PASA", i, punto, visibilidad[i])
+            cv2.circle(frame, punto, 4, color_por_vertice.get(i, COLOR_PUNTO_PREDETERMINADO), -1)
+
+    if medidos is None:
+        return
+
+    for vertice, lineas in etiquetas_vertices(medidos).items(): # Texto de cada vértice
+        if visibles[vertice]:
+            x, y = puntos[vertice]
+            for n, (clave, texto) in enumerate(lineas):
+                escribir(frame, texto, x + 8, y - 6 + 16 * n, color_por_angulo.get(clave, COLOR_TEXTO))
+
+def etiquetas_vertices(medidos):
+    """
+    Textos de los ángulos agrupados por véritice. El nombre del vértice solo se pone en las articulaciones NOMBRES_EN_PANTALLA
+    """
+
+    etiquetas = {}
+    for clave, datos in ANGULOS["angulos"].items():
+        vertice = indice(datos["puntos"][1])
+        valor = "--" if medidos.get(clave) is None else f"{medidos[clave]:.0f}"
+
+        tipo = clave.rsplit("_", 1)[0]
+        nombre = NOMBRES[vertice] if tipo in NOMBRES_EN_PANTALLA else tipo.replace("_", "-")
+
+        etiquetas.setdefault(vertice, []).append((clave, f"{nombre} {valor}"))
+
+    return etiquetas
+
+def escribir(frame, texto, x, y, color=COLOR_TEXTO):
+    cv2.putText(frame, texto, (x,y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0,0,0), 3, cv2.LINE_AA)
+    cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
+
+def color_angulo(error, tolerancia, tolerancia_minima):
+    """
+    Cambia el color de una arista según el error. Si está a mitad de camino entre
+    fallo total y acierto total, cambia gradualmente su color
+    """
+
+    if error is None or abs(error) >= tolerancia_minima: # Mirar este caso 
+        return COLOR_PUNTO_INCORRECTO
+
+    if abs(error) <= tolerancia:
+        return COLOR_PUNTO_CORRECTO
+
+    t = (abs(error) - tolerancia) / (tolerancia_minima - tolerancia)
+    if t <= 0.5:
+        return gradiente_colores(COLOR_PUNTO_CORRECTO, COLOR_AMARILLO, t * 2.0)
+    
+    else:
+        return gradiente_colores(COLOR_AMARILLO, COLOR_PUNTO_INCORRECTO, (t - 0.5) * 2.0)
+
+def gradiente_colores(color_origen, color_fin, t):
+    return tuple(
+        int(round(c1 + (c2 - c1) * t)) 
+        for c1, c2 in zip(color_origen, color_fin)
+    )

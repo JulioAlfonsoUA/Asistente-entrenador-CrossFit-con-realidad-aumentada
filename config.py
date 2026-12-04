@@ -1,6 +1,8 @@
 """
 Variables globales (ya sea configuraciones, variables matemáticas, etc)
 """
+from rtmlib.visualization.skeleton import halpe26
+
 #  _________________________________
 # |                                 |
 # |Constantes empíricas matemáticas |
@@ -12,10 +14,10 @@ rx, ry = 15.0, 15.0 # px²
 # Incertidumbre en el primer fotograma (hecha a mano)
 sigma_v = 1400 #px/s
 
+V_LIM = 500 # px/s
+
 Q_MIN = 0.1
 BETA = 4
-
-UMBRAL_MAHALANOBIS = 13.82 # 95% de confiaza con 2 grados de libertad (x,y)
 
 
 
@@ -53,6 +55,11 @@ ANGULOS = {
     }
 }
 
+
+ID_HALPE26 = {p["name"]: p["id"] for p in halpe26["keypoint_info"].values()}
+CONEXIONES = [(ID_HALPE26[a], ID_HALPE26[b]) for a, b in (c["link"] for c in halpe26["skeleton_info"].values())]
+
+
 NOMBRES_EN_PANTALLA = {"rodilla", "cadera", "tobillo", "hombro", "codo"} # Nombre de los vertices que nos interesaba analizar durante el desarrollo
 
 MODEL_PATH = "models/pose_landmarker_full.task" # Por el momento solo está Mediapipe
@@ -76,3 +83,50 @@ COLOR_TEXTO = (255, 255, 255) # Color para estos mensajes de debug
 
 UMBRAL_ERROR = None
 FILTRO_ACTIVO = True # False para ver el esqueleto "crudo" de MediaPipe y comparar
+
+EXTENSIONES = (".mp4", ".mov", ".avi", ".mkv", ".webm") # Extensiones permitidas
+
+# Tramos de cada vídeo (segundos). La clave es el nombre del fichero sin extensión.
+# Lo que queda fuera de los tramos (cambios de plano) no se procesa.
+CONFIG_TECNICAS = {
+    "snatch": {"tramos": [
+        {"vista": "frontal", "inicio": 1, "fin": 19},
+        {"vista": "lateral", "inicio": 21, "fin": 43},
+        {"vista": "frontal", "inicio": 45, "fin": 64},
+    ]},
+    "push_up": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 8},
+        {"vista": "lateral", "inicio": 9, "fin": 17},
+        {"vista": "frontal", "inicio": 18, "fin": 28}
+    ]},
+    "pull_up": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 9},
+        {"vista": "lateral", "inicio": 10, "fin": 16},
+        {"vista": "frontal", "inicio": 17, "fin": 26}
+    ]},
+    "hang_power_clean": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 20},
+        {"vista": "lateral", "inicio": 21, "fin": 55},
+        {"vista": "frontal", "inicio": 56, "fin": 61}
+    ]},
+    "dumbdell_snatch": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 15},
+        {"vista": "lateral", "inicio": 15.5, "fin": 50},
+        {"vista": "frontal", "inicio": 50.4, "fin": 59.6}
+    ]},
+    "deadlift": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 14.8},
+        {"vista": "lateral", "inicio": 15, "fin": 44.5},
+        {"vista": "frontal", "inicio": 45, "fin": 54.6}
+    ]},
+    "back_squat": {"tramos": [
+        {"vista": "frontal", "inicio": 0, "fin": 24.8},
+        {"vista": "lateral", "inicio": 25, "fin": 49.8},
+        {"vista": "frontal", "inicio": 50, "fin": 60}
+    ]},
+    "air_squat": {"tramos": [
+        {"vista": "frontal", "inicio": 1, "fin": 8},
+        {"vista": "lateral", "inicio": 9, "fin": 26},
+        {"vista": "frontal", "inicio": 26.8, "fin": 37.5}
+    ]}
+}
