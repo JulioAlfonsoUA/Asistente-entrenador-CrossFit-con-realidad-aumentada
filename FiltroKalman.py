@@ -11,8 +11,8 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 """
 
 import numpy as np
-from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, NOMBRES
-from utils import q
+from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, HUESOS, IDX, VERTICES_CLAVE, NOMBRES, UNIONES
+from utils import q, indice
 from collections import defaultdict
 
 class FiltroKalman():
@@ -68,6 +68,77 @@ class FiltroKalman():
         self.x_posteriori = self.x_priori + self.K @ self.v
         self.P_posteriori = (np.eye(4) - self.K @ self.H) @ self.P_priori
 
+
+class FiltroHuesos:
+
+    def __init__(self, puntos : np.ndarray, visibilidad : np.ndarray) -> None:
+        self.puntos = puntos
+        self.visibilidad = visibilidad
+
+    @staticmethod
+    def _hueso_falso(longitud : int, nombre : str, escala_tronco : float) -> bool:
+        return longitud / escala_tronco > HUESOS["hueso"][nombre] * HUESOS["extra"][nombre]
+
+    def _distancia_hueso(self, indice_clave : int, vertices : dict) -> dict[str, float]:
+        huesos = {}
+
+        for vertice, hueso in vertices.items():
+            indice_vertice = indice(vertice)
+
+            huesos[hueso] = np.linalg.norm(self.puntos[indice_clave] - self.puntos[indice_vertice])
+
+        return huesos
+
+    def _escoger_escala(self) -> float:
+        medible = (self.visibilidad >= MIN_VISIBILIDAD)
+        candidatos = []
+
+        for i in np.flatnonzero(medible):
+            nombre = NOMBRES[i]
+            if nombre not in ["cadera_izq", "cadera_der", "hombro_izq", "hombro_der"]:
+                continue
+
+            huesos = self._distancia_hueso(indice(i), VERTICES_CLAVE[nombre])
+            for vecino, hueso in VERTICES_CLAVE[nombre].items():
+                if hueso in ["tronco", "ancho_hombros", "ancho_caderas"] and medible[indice(vecino)]:
+                    candidatos.append(huesos[hueso] / HUESOS["hueso"][hueso])
+
+
+        return max(candidatos) if candidatos else None
+
+    def revisar_esqueleto(self) -> tuple[np.ndarray, np.ndarray]:
+        escala = self._escoger_escala()
+        if not escala:
+            return self.visibilidad
+
+        puntos_validos = {nombre : True for nombre in NOMBRES}
+        faltas = UNIONES.copy()
+
+        for i in range(len(self.visibilidad)):
+            nombre = NOMBRES[i]
+            if nombre not in VERTICES_CLAVE or self.visibilidad[i] < MIN_VISIBILIDAD:
+                continue
+
+            huesos = self._distancia_hueso(i, VERTICES_CLAVE[nombre])
+            huesos_invalidos = {hueso : self._hueso_falso(longitud, hueso, escala) for hueso, longitud in huesos.items()}
+
+            if all(huesos_invalidos.values()): # Si todos los huesos que conecta este vertice clave están mal -> el vértice está mal / desconectado
+                puntos_validos[nombre] = False
+
+            # Buscamos qué vertice seguramente esté mal
+            for vecino, hueso in VERTICES_CLAVE[nombre].items():
+                if huesos_invalidos[hueso]:
+                    faltas[vecino] -= 1
+
+                if faltas[vecino] <= 0:
+                    puntos_validos[vecino] = False
+
+        vertices_no_visibles = [IDX[vertice] for vertice, valido in puntos_validos.items() if not valido]
+        self.visibilidad[vertices_no_visibles] = 0.0
+
+        return self.visibilidad
+
+
 class FiltroEsqueleto:
 
     def __init__(self, n_puntos : int = 26) -> None:
@@ -80,6 +151,8 @@ class FiltroEsqueleto:
         self.t_ultimo : float | None = None
 
     def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
+        visibilidad = FiltroHuesos(puntos, visibilidad).revisar_esqueleto() # Modifica la visibilidad de los puntos según la longitud de los huesos
+
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
             self.reiniciar()
 
@@ -104,10 +177,6 @@ class FiltroEsqueleto:
                 salida[i] = filtro.x_posteriori[:2]
             
             else:
-                if vis >= MIN_VISIBILIDAD: # Si el punto no es visible, se considera perdido y se descarta el filtro
-                    print("Punto perdido por velocidad:", NOMBRES[i], filtro.x_posteriori[:], vis)
-                    print(f"y={y}  pred={filtro.H @ filtro.x_priori}  vel={filtro.x_priori[2:]}  dt={dt:.3f}")
-                    print()
                 self.n_pred[i] += 1
                 if self.n_pred[i] > MAX_PREDICCIONES: # Si hay demasiadas predicciones en ese punto sin corregir, se borra el filtro
                     self.filtros[i] = None
@@ -117,7 +186,7 @@ class FiltroEsqueleto:
 
     def normalizar_visibilidad(self, filtrado : np.ndarray, visibilidad : np.ndarray) -> np.ndarray:
         visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles
-        np.clip(visibilidad, 0.0, 1.0)
+        visibilidad = np.clip(visibilidad, 0.0, 1.0)
         return visibilidad
 class GestorFiltros:
 

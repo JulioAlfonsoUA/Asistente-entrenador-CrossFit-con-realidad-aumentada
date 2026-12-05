@@ -14,14 +14,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 from dtaidistance import dtw_ndim
-from config import IDX, MIN_VISIBILIDAD, COLOR_PUNTO_PREDETERMINADO, COLOR_TEXTO
-from utils import rotacion_proyeccionXY
-from plantilla3d import limpiar, separar_reps, normalizar, CONFIG_PLANTILLAS, CONFIG_PREDETERMINADA
-from tracker_pose import CONEXIONES, ID_HALPE26, OCULTAR, escribir
+from config import IDX, MIN_VISIBILIDAD, COLOR_PUNTO_PREDETERMINADO, CONEXIONES
+from utils import rotacion_proyeccionXY, escribir
+from plantilla3d import limpiar, separar_reps, normalizar, CONFIGURACION_PLANTILLAS
 
 EXTENSIONES = (".mp4", ".mov", ".avi", ".mkv", ".webm")
 COLOR_PLANTILLA = (0, 140, 255)  # naranja (BGR)
-VIRTUALES = {ID_HALPE26[n] for n in OCULTAR}  # cabeza, cuello y centro de cadera: no se dibujan
 PUNTOS_DTW = [IDX[n] for n in ("cuello", "centro_cadera", "hombro_izq", "hombro_der", "codo_izq", "codo_der", "muneca_izq",
                                "muneca_der", "cadera_izq", "cadera_der", "rodilla_izq", "rodilla_der", "tobillo_izq", "tobillo_der")]
 YAW_NOMINAL = {"frontal": 0, "lateral": None}  # lateral: 270 si mira a la derecha, 90 si mira a la izquierda (se busca)
@@ -87,9 +85,9 @@ def preparar_alineacion(tecnica, plantilla):
     Para cada frame del JSON de técnica que cae dentro de una repetición: fotograma clave y vista de la plantilla.
     Devuelve {t: (clave, yaw, pitch, n_rep)} y un resumen por repetición.
     """
-    config = CONFIG_PLANTILLAS.get(tecnica["tecnica"], CONFIG_PREDETERMINADA)
-    ids_senal = [IDX[p] for p in config["senal"]]
-    plantilla_xyz = np.array([f["xyz"] for f in plantilla["fotogramas"]])
+    config = CONFIGURACION_PLANTILLAS.get(tecnica["tecnica"], {})
+    ids_senal = [IDX[p] for p in config["señal"]]
+    plantilla_xyz = np.array([f["XYZ"] for f in plantilla["fotogramas"]])
 
     alineacion, resumen, n_rep = {}, [], 0
     for tramo in tecnica["tramos"]:
@@ -119,7 +117,7 @@ def dibujar_esqueleto(imagen, puntos, color, grosor, visibles=None):
         if visibles[a] and visibles[b]:
             cv2.line(imagen, p[a], p[b], color, grosor, cv2.LINE_AA)
     for i, punto in enumerate(p):
-        if visibles[i] and i not in VIRTUALES:
+        if visibles[i]:
             cv2.circle(imagen, punto, grosor + 2, color, -1, cv2.LINE_AA)
 
 
@@ -148,7 +146,7 @@ def buscar(tiempos, valor, tolerancia=0.02):
 
 
 def visualizar_video(ruta_video, tecnica, plantilla, modo, ruta_salida, mostrar=False):
-    plantilla_xyz = np.array([f["xyz"] for f in plantilla["fotogramas"]])
+    plantilla_xyz = np.array([f["XYZ"] for f in plantilla["fotogramas"]])
     alineacion, resumen = preparar_alineacion(tecnica, plantilla)
     tiempos_json, frames_json = frames_por_tiempo(tecnica)
     tiempos_alineados = np.array(sorted(alineacion))
@@ -174,7 +172,7 @@ def visualizar_video(ruta_video, tecnica, plantilla, modo, ruta_salida, mostrar=
 
             i = buscar(tiempos_json, t)
             if i is not None:
-                observado = np.array(frames_json[i]["xy"])
+                observado = np.array(frames_json[i]["XY"])
                 score = np.array(frames_json[i]["score"])
                 fiables = score >= MIN_VISIBILIDAD
                 dibujar_esqueleto(frame, observado, COLOR_PUNTO_PREDETERMINADO, 2, fiables)
@@ -185,7 +183,6 @@ def visualizar_video(ruta_video, tecnica, plantilla, modo, ruta_salida, mostrar=
                     clave, yaw, pitch, n_rep = alineacion[tiempos_alineados[j]]
                     proyeccion = proyectar(plantilla_xyz[clave], yaw, pitch)
                     pesos = np.where(fiables, score, 0.0)
-                    pesos[list(VIRTUALES)] = 0
                     if pesos.sum() > 0:
                         en_pixeles, error = procrustes_2d(proyeccion, observado, pesos)
                         errores.append(error)
@@ -236,7 +233,7 @@ def visualizar_giratorio(plantilla, ruta_salida, mostrar=False, fps=30, vueltas=
             imagen = np.full((lado, lado, 3), 255, np.uint8)
             esquinas = (proyectar(suelo, yaw, pitch) * escala + centro).astype(np.int32)
             cv2.polylines(imagen, [esquinas], True, (200, 200, 200), 1, cv2.LINE_AA)
-            dibujar_esqueleto(imagen, proyectar(fotogramas[k]["xyz"], yaw, pitch) * escala + centro, COLOR_PLANTILLA, 3)
+            dibujar_esqueleto(imagen, proyectar(fotogramas[k]["XYZ"], yaw, pitch) * escala + centro, COLOR_PLANTILLA, 3)
             escribir(imagen, f"{plantilla['tecnica']}  fotograma clave {k + 1}/{len(fotogramas)}  t={t_rep:.2f}s", 15, 25, (0, 0, 0))
             escribir(imagen, f"yaw {yaw:5.1f}  pitch {pitch}", 15, 45, (0, 0, 0))
             escritor.write(imagen)

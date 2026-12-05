@@ -66,7 +66,7 @@ CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
 MAX_AUSENCIA = 2
 MAX_HUECO = 2
 
-MIN_VISIBILIDAD = 0.4 # minima visibilidad para considrerar le punto
+MIN_VISIBILIDAD = 0.6 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
 MAX_PREDICCIONES = 2 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
 MAX_RECHAZOS = 5 # Maximas medidas rechazadas permitidas de un punto antes de borrar su filtro.
@@ -127,4 +127,119 @@ CONFIG_TECNICAS = {
         {"vista": "lateral", "inicio": 9, "fin": 26},
         {"vista": "frontal", "inicio": 26.8, "fin": 37.5}
     ]}
+}
+
+CONFIGURACION_PLANTILLAS = {
+    "snatch" : {
+        "señal" : ["muneca_izq", "muneca_der"],
+        "simetrico" : True
+    }
+}
+
+SUAVIZADO_S = 0.5 # ventana de la función savgol_filter
+PASO_CLAVE = 0.05  # cambio de postura (en torsos) entre fotogramas clave: más pequeño = más fotogramas
+PARES = [(IDX[n], IDX[n[:-4] + "_der"]) for n in NOMBRES if n.endswith("_izq")]
+GRUPOS_DTW = ["cuello", "centro_cadera", "hombro", "codo", "muneca", "cadera", "rodilla"]  # alturas que se comparan
+
+# Distancias relativas de cada hueso normalizadas con el tronco
+HUESOS = {
+    "hueso": {
+        "brazo": 0.523,
+        "antebrazo": 0.498,
+        "muslo": 0.728,
+        "gemelo": 0.717,
+        "tobillo_punta_pie": 0.363,
+        "tobillo_talon": 0.111,
+        "nariz_ojo": 0.088,
+        "ojo_oreja": 0.134,
+        "tronco": 1.0,
+        "ancho_hombros": 0.71,
+        "ancho_caderas": 0.366,
+        "dedo_pequeno": 0.45
+    },
+    "extra": {  # factor multiplicativo del límite de cada hueso
+        "brazo": 1.3,
+        "antebrazo": 1.3,
+        "muslo": 1.3,
+        "gemelo": 1.3,
+        "tobillo_punta_pie": 1.3,
+        "tobillo_talon": 1.9,
+        "nariz_ojo": 2.1,
+        "ojo_oreja": 1.75,
+        "tronco": 1.3,
+        "ancho_hombros": 1.3,
+        "ancho_caderas": 1.3,
+        "dedo_pequeno": 1.3
+    }
+}
+
+VERTICES_CLAVE = {
+    "tobillo_izq" : {
+        "punta_pie_izq" : "tobillo_punta_pie",
+        "dedo_pequeno_izq" : "tobillo_talon",
+        "rodilla_izq" : "gemelo"
+    },
+    "tobillo_der" : {
+        "punta_pie_der" : "tobillo_punta_pie",
+        "dedo_pequeno_der" : "tobillo_talon",
+        "rodilla_der" : "gemelo"
+    },
+    "cadera_izq" : {
+        "rodilla_izq" : "muslo",
+        "cadera_der" : "ancho_caderas",
+        "hombro_izq" : "tronco"
+    },
+    "cadera_der" : {
+        "rodilla_der" : "muslo",
+        "cadera_izq" : "ancho_caderas",
+        "hombro_der" : "tronco"
+    },
+    "hombro_izq" : {
+        "cadera_izq" : "tronco",
+        "hombro_der" : "ancho_hombros",
+        "codo_izq" : "brazo"
+    },
+    "hombro_der" : {
+        "cadera_der" : "tronco",
+        "hombro_izq" : "ancho_hombros",
+        "codo_der" : "brazo"
+    },
+    "muneca_izq" : {
+        "codo_izq" : "antebrazo"
+    },
+    "muneca_der" : {
+        "codo_der" : "antebrazo"
+    },
+    "ojo_izq" : {
+        "nariz" : "nariz_ojo",
+        "oreja_izq" : "ojo_oreja"
+    },
+    "ojo_der" : {
+        "nariz" : "nariz_ojo",
+        "oreja_der" : "ojo_oreja"
+    }
+}
+
+UNIONES = {
+    "nariz" : 2,
+    "ojo_izq" : 2,
+    "ojo_der" : 2,
+    "oreja_izq" : 2,
+    "oreja_der" : 2,
+    "hombro_izq" : 3,
+    "hombro_der" : 3,
+    "codo_izq" : 2,
+    "codo_der" : 2,
+    "muneca_izq" : 1,
+    "muneca_der" : 1,
+    "cadera_izq" : 3,
+    "cadera_der" : 3,
+    "rodilla_izq" : 2,
+    "rodilla_der" : 2,
+    "tobillo_izq" : 3,
+    "tobillo_der" : 3,
+    "punta_pie_izq" : 1,
+    "punta_pie_der" : 1,
+    "dedo_pequeno_izq" : 1,
+    "dedo_pequeno_der" : 1
 }

@@ -7,7 +7,7 @@ import json, re, onnxruntime, cv2
 import numpy as np
 from rtmlib import BodyWithFeet
 
-q = lambda v: Q_MIN * (1 + BETA * np.square(np.abs(v)))
+q = lambda v: Q_MIN * np.square(1 + BETA * np.abs(v))
 
 def rotacion_rodrigues(eje, angulo):
     ex, ey, ez = np.asarray(eje, dtype=np.float64) / np.linalg.norm(eje) # Normalización del eje
