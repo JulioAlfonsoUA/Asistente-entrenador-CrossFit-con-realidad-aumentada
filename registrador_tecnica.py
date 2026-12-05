@@ -77,8 +77,7 @@ def detectar_secuencia(ruta_video : str, modelo, tramos : dict = None, ruta_revi
             persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
 
             puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
-            filtrado = filtro.actualizar(puntos, visibilidad, t)
-            visibilidad = filtro.normalizar_visibilidad(filtrado, visibilidad)
+            filtrado, visibilidad = filtro.actualizar(puntos, visibilidad, t)
 
             if ruta_revision:
                 medidos = medir_angulos(filtrado, ANGULOS, visibilidad)

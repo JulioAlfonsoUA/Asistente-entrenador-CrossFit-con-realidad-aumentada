@@ -13,7 +13,7 @@ nuestro conocimeinto del tema y evitar desaprovechar la oportunidad de aplicar c
 import numpy as np
 from config import rx, ry, sigma_v, MIN_VISIBILIDAD, MAX_PREDICCIONES, MAX_HUECO, MAX_AUSENCIA, HUESOS, IDX, VERTICES_CLAVE, NOMBRES, UNIONES
 from utils import q, indice
-from collections import defaultdict
+from collections import defaultdict, deque
 
 class FiltroKalman():
 
@@ -71,9 +71,8 @@ class FiltroKalman():
 
 class FiltroHuesos:
 
-    def __init__(self, puntos : np.ndarray, visibilidad : np.ndarray) -> None:
-        self.puntos = puntos
-        self.visibilidad = visibilidad
+    def __init__(self) -> None:
+        self.historial = deque()
 
     @staticmethod
     def _hueso_falso(longitud : int, nombre : str, escala_tronco : float) -> bool:
@@ -85,29 +84,36 @@ class FiltroHuesos:
         for vertice, hueso in vertices.items():
             indice_vertice = indice(vertice)
 
+            if self.visibilidad[indice_vertice] < MIN_VISIBILIDAD:
+                continue
+
             huesos[hueso] = np.linalg.norm(self.puntos[indice_clave] - self.puntos[indice_vertice])
 
         return huesos
 
-    def _escoger_escala(self) -> float:
-        medible = (self.visibilidad >= MIN_VISIBILIDAD)
+    def _escoger_escala(self, t) -> float:
+        medible = self.visibilidad >= MIN_VISIBILIDAD
         candidatos = []
 
-        for i in np.flatnonzero(medible):
-            nombre = NOMBRES[i]
-            if nombre not in ["cadera_izq", "cadera_der", "hombro_izq", "hombro_der"]:
+        for nombre, vecinos in VERTICES_CLAVE.items():
+            if not medible[IDX[nombre]]:
                 continue
 
-            huesos = self._distancia_hueso(indice(i), VERTICES_CLAVE[nombre])
-            for vecino, hueso in VERTICES_CLAVE[nombre].items():
-                if hueso in ["tronco", "ancho_hombros", "ancho_caderas"] and medible[indice(vecino)]:
-                    candidatos.append(huesos[hueso] / HUESOS["hueso"][hueso])
+            for vecino, hueso in vecinos.items():
+                if hueso in ["tronco", "ancho_hombros", "ancho_caderas", "brazo", "antebrazo", "muslo", "gemelo"] and medible[IDX[vecino]]:
+                    candidatos.append(np.linalg.norm(self.puntos[IDX[nombre]] - self.puntos[IDX[vecino]]) / HUESOS["hueso"][hueso])
 
+        if candidatos:
+            self.historial.append((t, max(candidatos)))
 
-        return max(candidatos) if candidatos else None
+        while self.historial and t - self.historial[0][0] > 2:
+            self.historial.popleft()
 
-    def revisar_esqueleto(self) -> tuple[np.ndarray, np.ndarray]:
-        escala = self._escoger_escala()
+        return np.percentile([candidato for _, candidato in self.historial], 90) if self.historial else None
+
+    def revisar_esqueleto(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> tuple[np.ndarray, np.ndarray]:
+        self.puntos, self.visibilidad = puntos, visibilidad.copy()
+        escala = self._escoger_escala(t)
         if not escala:
             return self.visibilidad
 
@@ -122,11 +128,14 @@ class FiltroHuesos:
             huesos = self._distancia_hueso(i, VERTICES_CLAVE[nombre])
             huesos_invalidos = {hueso : self._hueso_falso(longitud, hueso, escala) for hueso, longitud in huesos.items()}
 
-            if all(huesos_invalidos.values()): # Si todos los huesos que conecta este vertice clave están mal -> el vértice está mal / desconectado
+            if huesos_invalidos and all(huesos_invalidos.values()): # Si todos los huesos que conecta este vertice clave están mal -> el vértice está mal / desconectado
                 puntos_validos[nombre] = False
 
             # Buscamos qué vertice seguramente esté mal
             for vecino, hueso in VERTICES_CLAVE[nombre].items():
+                if hueso not in huesos_invalidos:
+                    continue
+                
                 if huesos_invalidos[hueso]:
                     faltas[vecino] -= 1
 
@@ -149,9 +158,10 @@ class FiltroEsqueleto:
         self.filtros : list[FiltroKalman | None] = [None] * self.n_puntos
         self.n_pred : list[int] = [0] * self.n_puntos # Predicciones sin medida
         self.t_ultimo : float | None = None
+        self.huesos : FiltroHuesos = FiltroHuesos()
 
     def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
-        visibilidad = FiltroHuesos(puntos, visibilidad).revisar_esqueleto() # Modifica la visibilidad de los puntos según la longitud de los huesos
+        visibilidad = self.huesos.revisar_esqueleto(puntos, visibilidad, t) # Modifica la visibilidad de los puntos según la longitud de los huesos
 
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
             self.reiniciar()
@@ -182,7 +192,7 @@ class FiltroEsqueleto:
                     self.filtros[i] = None
                     continue
         
-        return salida
+        return salida, self.normalizar_visibilidad(salida, visibilidad)
 
     def normalizar_visibilidad(self, filtrado : np.ndarray, visibilidad : np.ndarray) -> np.ndarray:
         visibilidad[np.isnan(filtrado[:, 0])] = 0.0 # puntos perdidos por el filtro. No visibles

@@ -54,8 +54,7 @@ def main():
 
             persona = int(np.argmax(scores.mean(axis=1))) # Equivalente a num_poses=1: la persona con mayor confianza
             puntos, visibilidad = extraer_puntos(keypoints[persona], scores[persona])
-            filtrado = filtro.actualizar(puntos, visibilidad, t)
-            visibilidad = filtro.normalizar_visibilidad(filtrado, visibilidad)
+            filtrado, visibilidad = filtro.actualizar(puntos, visibilidad, t)
 
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
             dibujar_esqueleto(frame, np.nan_to_num(filtrado), visibilidad, medidos)

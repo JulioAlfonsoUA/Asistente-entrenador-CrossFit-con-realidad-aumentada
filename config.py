@@ -66,7 +66,7 @@ CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
 MAX_AUSENCIA = 2
 MAX_HUECO = 2
 
-MIN_VISIBILIDAD = 0.6 # minima visibilidad para considrerar le punto
+MIN_VISIBILIDAD = 0.5 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
 MAX_PREDICCIONES = 2 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
 MAX_RECHAZOS = 5 # Maximas medidas rechazadas permitidas de un punto antes de borrar su filtro.
@@ -144,17 +144,17 @@ GRUPOS_DTW = ["cuello", "centro_cadera", "hombro", "codo", "muneca", "cadera", "
 # Distancias relativas de cada hueso normalizadas con el tronco
 HUESOS = {
     "hueso": {
-        "brazo": 0.523,
-        "antebrazo": 0.498,
-        "muslo": 0.728,
-        "gemelo": 0.717,
-        "tobillo_punta_pie": 0.363,
-        "tobillo_talon": 0.111,
-        "nariz_ojo": 0.088,
-        "ojo_oreja": 0.134,
+        "brazo": 0.65,
+        "antebrazo": 0.51,
+        "muslo": 0.85,
+        "gemelo": 0.85,
+        "tobillo_punta_pie": 0.5,
+        "tobillo_talon": 0.15,
+        "nariz_ojo": 0.15,
+        "ojo_oreja": 0.3,
         "tronco": 1.0,
         "ancho_hombros": 0.71,
-        "ancho_caderas": 0.366,
+        "ancho_caderas": 0.5,
         "dedo_pequeno": 0.45
     },
     "extra": {  # factor multiplicativo del límite de cada hueso
@@ -176,12 +176,12 @@ HUESOS = {
 VERTICES_CLAVE = {
     "tobillo_izq" : {
         "punta_pie_izq" : "tobillo_punta_pie",
-        "dedo_pequeno_izq" : "tobillo_talon",
+        "dedo_pequeno_izq" : "dedo_pequeno",
         "rodilla_izq" : "gemelo"
     },
     "tobillo_der" : {
         "punta_pie_der" : "tobillo_punta_pie",
-        "dedo_pequeno_der" : "tobillo_talon",
+        "dedo_pequeno_der" : "dedo_pequeno",
         "rodilla_der" : "gemelo"
     },
     "cadera_izq" : {
