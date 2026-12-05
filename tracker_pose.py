@@ -57,7 +57,7 @@ def main():
             filtrado, visibilidad = filtro.actualizar(puntos, visibilidad, t)
 
             medidos = medir_angulos(filtrado, ANGULOS, visibilidad)
-            dibujar_esqueleto(frame, np.nan_to_num(filtrado), visibilidad, medidos)
+            frame = dibujar_esqueleto(frame, np.nan_to_num(filtrado), visibilidad, medidos)
             
             cv2.imshow("Esqueleto", frame)
 

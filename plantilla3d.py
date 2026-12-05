@@ -188,11 +188,31 @@ def emparejar(frontales, laterales):
     i, j = np.unravel_index(np.argmin(errores), errores.shape)
     return int(i), int(j), caminos[i, j], errores
 
+def alinear_frontal(frontal, lateral, camino):
+    """
+    Pone la vista frontal en la misma escala y origen que la lateral. Ambas ven la vertical (Y), así que se ajusta
+    Y_lateral ≈ a * Y_frontal + b por mínimos cuadrados (pesado por score) sobre las parejas del camino DTW.
+    """
+    i, j = np.array(camino).T
+    yf, yl = frontal["XY"][i, :, 1], lateral["XY"][j, :, 1]
+    peso = np.minimum(frontal["puntuacion"][i], lateral["puntuacion"][j])
+    peso = np.where((peso >= MIN_VISIBILIDAD) & np.isfinite(yf) & np.isfinite(yl), peso, 0).ravel()
+
+    A = np.stack([np.nan_to_num(yf).ravel(), np.ones(yf.size)], axis=1)
+    raiz = np.sqrt(peso)
+    a, b = np.linalg.lstsq(A * raiz[:, None], np.nan_to_num(yl).ravel() * raiz, rcond=None)[0]
+
+    alineada = dict(frontal)
+    alineada["XY"] = frontal["XY"] * a
+    alineada["XY"][..., 1] += b
+    return alineada
+
 def fusionar(frontal, lateral, camino, simetrico):
     """
     Para cada pareja (i, j) del camino DTW: X de la frontal, Z = horizontal de la lateral, Y = media de ambas pesada por score.
     Si el ejercicio es simétrico, izquierda y derecha comparten Z (el lado oculto de la lateral toma la del visible).
     """
+    frontal = alinear_frontal(frontal, lateral, camino)
     sentido = sentido_lateral(lateral)
     z = sentido * lateral["XY"][..., 0]
     score_z = lateral["puntuacion"].copy()

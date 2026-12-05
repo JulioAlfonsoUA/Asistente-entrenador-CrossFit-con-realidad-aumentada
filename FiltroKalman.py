@@ -161,10 +161,11 @@ class FiltroEsqueleto:
         self.huesos : FiltroHuesos = FiltroHuesos()
 
     def actualizar(self, puntos : np.ndarray, visibilidad : np.ndarray, t : float) -> np.ndarray:
-        visibilidad = self.huesos.revisar_esqueleto(puntos, visibilidad, t) # Modifica la visibilidad de los puntos según la longitud de los huesos
-
         if self.t_ultimo is None or t - self.t_ultimo > MAX_HUECO: # Si ha pasado demasiado tiempo, se reinicia el estado
             self.reiniciar()
+
+        visibilidad = self.huesos.revisar_esqueleto(puntos, visibilidad, t) # Modifica la visibilidad de los puntos según la longitud de los huesos
+
 
         dt = 0.0 if self.t_ultimo is None else t - self.t_ultimo
         self.t_ultimo = t
@@ -191,6 +192,7 @@ class FiltroEsqueleto:
                 if self.n_pred[i] > MAX_PREDICCIONES: # Si hay demasiadas predicciones en ese punto sin corregir, se borra el filtro
                     self.filtros[i] = None
                     continue
+                salida[i] = filtro.x_posteriori[:2] # Predicción durante el margen
         
         return salida, self.normalizar_visibilidad(salida, visibilidad)
 
