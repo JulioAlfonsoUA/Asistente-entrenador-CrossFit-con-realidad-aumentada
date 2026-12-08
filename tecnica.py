@@ -7,7 +7,7 @@ dicha técnica.
 
 import numpy as np
 from config import (
-    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS
+    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS, IDX, HUESOS
 )
 from utils import (
     extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
@@ -19,11 +19,25 @@ def nota_angulo(error):
     """
     return max(0.0, 1.0 - abs(error) / ERROR_MAXIMO)
 
-def calcular_rotacion(landmarks, visibilidad) -> tuple:
+def calcular_rotacion(landmarks) -> tuple:
     """
-    Calcula (yaw, pitch, roll) del usuario respecto a la cámara. Por hacer.
+    Calcula (yaw, pitch, roll) del usuario respecto a la cámara.
+    - yaw: de frente los hombros miden 0.8 troncos (HUESOS) y de lado casi 0, así que cos(yaw) = ancho visto / ancho esperado.
+      No sabemos si gira a la izquierda o a la derecha, por eso comparar_tecnica prueba yaw y -yaw.
+    - pitch: con una sola foto no se puede separar del yaw, suponemos la cámara a la altura de la persona.
+    - roll: girar la imagen no cambia ningún ángulo, así que da igual y lo dejamos a 0.
     """
-    raise NotImplementedError
+    puntos = np.asarray(landmarks, dtype=np.float64)
+    hombro_izq, hombro_der = puntos[IDX["hombro_izq"]], puntos[IDX["hombro_der"]]
+    cadera_izq, cadera_der = puntos[IDX["cadera_izq"]], puntos[IDX["cadera_der"]]
+
+    tronco = np.linalg.norm((hombro_izq + hombro_der) / 2 - (cadera_izq + cadera_der) / 2)
+    ancho_hombros = np.linalg.norm(hombro_izq - hombro_der)
+    if tronco == 0:
+        return 0.0, 0.0, 0.0
+
+    coseno = min(ancho_hombros / (HUESOS["hueso"]["ancho_hombros"] * tronco), 1.0)
+    return float(np.degrees(np.arccos(coseno))), 0.0, 0.0
 
 def resultado_vacio(aviso : str) -> dict:
     """
@@ -111,17 +125,18 @@ def comparar_tecnica(landmarks, visibilidad, ruta_tecnica : str, ancho : int, al
     if observados is None:
         return resultado_vacio("No se detecta ninguna persona")
 
-    yaw, pitch, roll = calcular_rotacion(landmarks, visibilidad)
+    yaw, pitch, roll = calcular_rotacion(landmarks)
 
     mejor = None
     for i, fotograma in enumerate(cargar_tecnica(ruta_tecnica)):
-        resultado = comparar_pose(observados, angulos_plantilla(fotograma, yaw, pitch, roll))
-        if resultado["nota"] is None:
-            continue
+        for signo in (1, -1): # girado hacia un lado o hacia el otro
+            resultado = comparar_pose(observados, angulos_plantilla(fotograma, signo * yaw, pitch, roll))
+            if resultado["nota"] is None:
+                continue
 
-        if mejor is None or resultado["nota"] > mejor["nota"]:
-            resultado["instante"] = {"fotograma": i, "t": fotograma["t"]}
-            mejor = resultado
+            if mejor is None or resultado["nota"] > mejor["nota"]:
+                resultado["instante"] = {"fotograma": i, "t": fotograma["t"]}
+                mejor = resultado
 
     if mejor is None:
         return resultado_vacio("No se ha detectado técnica")
