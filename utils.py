@@ -9,6 +9,13 @@ from rtmlib import BodyWithFeet
 
 q = lambda v: Q_MIN * np.square(1 + BETA * np.abs(v))
 
+def cargar_tecnica(ruta : str) -> json:
+    """
+    Carga la técnica de la ruta obtenida
+    """
+    with open(ruta, "r", encoding="utf-8") as f:
+        return json.load(f)["fotogramas"]
+
 def rotacion_rodrigues(eje, angulo):
     ex, ey, ez = np.asarray(eje, dtype=np.float64) / np.linalg.norm(eje) # Normalización del eje
     c, s = np.cos(np.radians(angulo)), np.sin(np.radians(angulo))

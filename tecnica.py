@@ -9,18 +9,12 @@ import copy
 import json
 import numpy as np
 from config import (
-    ERROR_MAXIMO, UMBRAL_APROBADO, NOMBRES, IDX, PESO_POR_DEFECTO, COBERTURA_MINIMA
+    ERROR_MAXIMO, UMBRAL_APROBADO, NOMBRES, IDX, ANGULOS, MIN_PUNTOS
 )
+from copy import deepcopy
 from utils import (
-    angulos_relevantes, extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice
+    angulos_relevantes, extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
 )
-
-def cargar_tecnica(ruta : str) -> json:
-    """
-    Carga la técnica de la ruta obtenida
-    """
-    with open(ruta, "r", encoding="utf-8") as f:
-        return json.load(f)["fotogramas"]
 
 def nota_angulo(error):
     """
@@ -78,38 +72,29 @@ def comparar_pose(observados : dict, esperado : dict) -> dict:
         error = None if observado is None else observado - objetivo
 
         detalle[clave] = {
-            "observado": observado,
-            "objetivo": objetivo,
-            "tol": datos.get("tol"),
-            "peso": float(datos.get("peso", PESO_POR_DEFECTO)),
+            "detectado": observado,
+            "objetivo" : objetivo,
             "error": error,
-            "nota": None if error is None else nota_angulo(error)
+            "nota": None if error is None else nota_angulo(error),
+            "cobertura" : observado["score"] if observado else None
         }
 
     resultado = {
-        "estado": None,
-        "puntuacion": None,
-        "cobertura": 0.0,
+        "detectado": True if np.sum(1 for d in detalle if d["detectado"] is not None) / len(detalle) >= MIN_PUNTOS else False,
         "avisos": [],
-        "detalle": detalle
+        "instante": {},
+        "nota": np.mean([d for d in detalle.values() if d["nota"] is not None]),
+        "cobertura": np.mean([d["cobertura"] for d in detalle if d["cobertura"] is not None]),
+        "angulos_sin_medir": [punto for punto in NOMBRES if punto not in detalle and punto in ANGULOS]
     }
-
-    peso_total = sum(dato["peso"] for dato in detalle.values())
-    medidos = [d for d in detalle.values() if d["nota"] is not None]
-    peso_medido = sum(dato["peso"] for dato in medidos)
-    resultado["cobertura"] = peso_medido / peso_total if peso_total > 0 else 0.0
 
     sin_medir = [clave for clave, dato in detalle.items() if dato["nota"] is None]
     if sin_medir:
         resultado["avisos"].append("No se ven bien: " + ", ".join(clave.replace("_", " ") for clave in sin_medir))
-
-    resultado["puntuacion"] = 100.0 * sum(dato["nota"] for dato in medidos) / len(resultado)
-    resultado["estado"] = "ok" if resultado["puntuacion"] >= UMBRAL_APROBADO else "fallo"
     
     return resultado
 
-
-def comparar_una_version(result : dict, pose : dict, ancho : int, alto : int) -> dict:
+def comparar_una_version(result : dict, pose : dict, ancho : int, alto : int, rotacion) -> dict:
     """
     Mide los ángulos y los compara. Un punto fuera de la imagen o poco visible solo anula los ángulos que lo usan
     """
@@ -122,30 +107,53 @@ def comparar_una_version(result : dict, pose : dict, ancho : int, alto : int) ->
             "detalle": ""
         }
 
-    medidos = medir_angulos(puntos, pose, visibilidad)
+    puntos_transformados = rotacion_proyeccionXY(puntos, rotacion["yaw"], rotacion["pitch"], rotacion["roll"])
+    medidos = medir_angulos(puntos_transformados, pose, visibilidad)
     fuera = puntos_fuera_de_imagen(result)
 
     for clave, datos in angulos_relevantes(pose):
         if any(indice(punto) in fuera for punto in datos["puntos"]): # el modelo se lo ha inventado
             medidos[clave] = None
 
-    resultado = comparar_pose(medidos, pose)
-    return resultado
+    return comparar_pose(medidos, pose)
 
 
-def comparar_tecnica(result, pose, ancho, alto):
+def comparar_tecnica(result : dict, ruta_tecnica : str, ancho : int, alto : int) -> dict:
     """
     Compara con la pose y con su espejo y se queda con la que mejor puntúa, así da igual con qué lado la hagas.
     En "lado" indica cuál ha ganado. Perfecto para usuarios como yo que se despistan con la posición.
     """
-    original = comparar_una_version(result, pose, ancho, alto)
-    espejo = comparar_una_version(result, espejar_pose(pose), ancho, alto)
-    original["lado"], espejo["lado"] = "original", "espejo"
+    tecnica = cargar_tecnica(ruta_tecnica)
 
-    if espejo["puntuacion"] is None:
-        return original
+    comparacion = {
+        "detectado": False,
+        "aviso": [],
+        "instante": {},
+        "nota": None,
+        "cobertura": None,
+        "angulos_sin_medir": []
+        }
 
-    if original["puntuacion"] is None:
-        return espejo
+    for i, pose in enumerate(tecnica["fotogramas"]):
+        original = comparar_una_version(result, pose, ancho, alto)
+        espejo = comparar_una_version(result, espejar_pose(pose), ancho, alto)
+        original["lado"], espejo["lado"] = "original", "espejo"
 
-    return espejo if espejo["puntuacion"] > original["puntuacion"] else original
+        if espejo["puntuacion"] is None:
+            resultado = original
+
+        elif original["puntuacion"] is None:
+            resultado = espejo
+
+        else:
+            resultado = espejo if espejo["puntuacion"] > original["puntuacion"] else original
+
+        resultado["instante"] = {
+            "fotograma" : i,
+            "t" : pose["t"]
+        }
+
+        if comparacion is None or comparacion["nota"] < resultado["nota"]:
+            comparacion = deepcopy(resultado)
+
+    return comparacion
