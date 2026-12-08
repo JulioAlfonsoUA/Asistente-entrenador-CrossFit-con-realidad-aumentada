@@ -79,6 +79,8 @@ COLOR_PUNTO_INCORRECTO = (0, 0, 255) # rojo para los puntos con mal ángulo.
 COLOR_AMARILLO = (0, 255, 255) # Color amarillo xd
 COLOR_TEXTO = (255, 255, 255) # Color para estos mensajes de debug
 
+MARGEN_ENCUADRE = 0.02 # El margen de separación fuera de la imagen. Si se va, no se muestra
+
 UMBRAL_ERROR = None
 FILTRO_ACTIVO = True # False para ver el esqueleto "crudo" de MediaPipe y comparar
 

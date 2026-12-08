@@ -51,10 +51,21 @@ def extraer_puntos(landmarks, visibilidad):
     return puntos, visibilidad
 
 
-def angulos_relevantes(pose):
+def angulos_relevantes(pose : dict, yaw, pitch, roll) -> list:
     """
     Sevuelve el par (clave, datos) de los angulos de la postura que no están marcados como irrelevantes
     """
+    angulos_instante = []
+
+    puntos_transformados = rotacion_proyeccionXY(pose["XYZ"], yaw, pitch, roll)
+
+    for vertice in NOMBRES.keys():
+        if vertice not in ANGULOS["angulos"] or pose["score"][IDX[vertice]] <= MIN_VISIBILIDAD:
+            continue
+
+        medir_angulos()
+        
+
     return [(clave, datos) for clave, datos in pose["angulos"].items() if not no_relevante(datos)]
 
 def no_relevante(datos):
@@ -90,6 +101,16 @@ def medir_angulos(puntos, pose, visibilidad=None):
             medidos[clave] = teta(*puntos[ids])
     
     return medidos
+
+def puntos_fuera_de_imagen(result):
+    """
+    Indices que quedan fuera del encuadre
+    """
+    if not result.pose_landmarks:
+        return set()
+
+    return {i for i, punto in enumerate(result.pose_landmarks[0]) 
+            if not (MARGEN_ENCUADRE <= punto.x <= 1 - MARGEN_ENCUADRE and MARGEN_ENCUADRE <= punto.y <= 1 - MARGEN_ENCUADRE)}
 
 def json_legible(contenido):
     """
