@@ -7,7 +7,7 @@ dicha técnica.
 
 import numpy as np
 from config import (
-    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS, YAWS, PITCH, ROLL
+    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS
 )
 from utils import (
     extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
@@ -18,6 +18,12 @@ def nota_angulo(error):
     Ecuación de cálculo de error. La nota es una ecuación lineal porque no queríamos complicarnos muhco
     """
     return max(0.0, 1.0 - abs(error) / ERROR_MAXIMO)
+
+def calcular_rotacion(landmarks, visibilidad) -> tuple:
+    """
+    Calcula (yaw, pitch, roll) del usuario respecto a la cámara. Por hacer.
+    """
+    raise NotImplementedError
 
 def resultado_vacio(aviso : str) -> dict:
     """
@@ -98,23 +104,24 @@ def comparar_pose(observados : dict, esperados : dict) -> dict:
 
 def comparar_tecnica(landmarks, visibilidad, ruta_tecnica : str, ancho : int, alto : int) -> dict:
     """
-    Compara la postura del usuario con cada fotograma de la técnica visto desde cada yaw de YAWS
-    y se queda con el que mejor puntúa. Como se gira la plantilla, da igual hacia qué lado mire el usuario.
+    Calcula la rotación del usuario, gira cada fotograma de la técnica con ella
+    y se queda con el que mejor puntúa.
     """
     observados = angulos_usuario(landmarks, visibilidad, ancho, alto)
     if observados is None:
         return resultado_vacio("No se detecta ninguna persona")
 
+    yaw, pitch, roll = calcular_rotacion(landmarks, visibilidad)
+
     mejor = None
     for i, fotograma in enumerate(cargar_tecnica(ruta_tecnica)):
-        for yaw in YAWS:
-            resultado = comparar_pose(observados, angulos_plantilla(fotograma, yaw, PITCH, ROLL))
-            if resultado["nota"] is None:
-                continue
+        resultado = comparar_pose(observados, angulos_plantilla(fotograma, yaw, pitch, roll))
+        if resultado["nota"] is None:
+            continue
 
-            if mejor is None or resultado["nota"] > mejor["nota"]:
-                resultado["instante"] = {"fotograma": i, "t": fotograma["t"], "yaw": yaw}
-                mejor = resultado
+        if mejor is None or resultado["nota"] > mejor["nota"]:
+            resultado["instante"] = {"fotograma": i, "t": fotograma["t"]}
+            mejor = resultado
 
     if mejor is None:
         return resultado_vacio("No se ha detectado técnica")
