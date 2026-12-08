@@ -101,10 +101,12 @@ def comparar_una_version(result : dict, pose : dict, ancho : int, alto : int, ro
     puntos, visibilidad = extraer_puntos(result, ancho, alto)
     if puntos is None: # se devuelven los ángulos sin valor para que se pinten como no medidos
         return {
-            "estado": None,
-            "Puntos malos": [],
-            "avisos": ["No se detecta ninguna persona"],
-            "detalle": ""
+            "detectado": False,
+            "aviso": [],
+            "instante": {},
+            "nota": None,
+            "cobertura": None,
+            "angulos_sin_medir": []
         }
 
     puntos_transformados = rotacion_proyeccionXY(puntos, rotacion["yaw"], rotacion["pitch"], rotacion["roll"])
