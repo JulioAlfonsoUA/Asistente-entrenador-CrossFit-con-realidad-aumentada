@@ -58,30 +58,6 @@ def extraer_puntos(landmarks, visibilidad):
     return puntos, visibilidad
 
 
-def angulos_relevantes(pose : dict, yaw, pitch, roll) -> list:
-    """
-    Sevuelve el par (clave, datos) de los angulos de la postura que no están marcados como irrelevantes
-    """
-    angulos_instante = []
-
-    puntos_transformados = rotacion_proyeccionXY(pose["XYZ"], yaw, pitch, roll)
-
-    for vertice in NOMBRES.keys():
-        if vertice not in ANGULOS["angulos"] or pose["score"][IDX[vertice]] <= MIN_VISIBILIDAD:
-            continue
-
-        medir_angulos()
-        
-
-    return [(clave, datos) for clave, datos in pose["angulos"].items() if not no_relevante(datos)]
-
-def no_relevante(datos):
-    """
-    Devuelve True si el ángulo está marcado como 'objetivo:null
-    """
-    return "objetivo" in datos and datos["objetivo"] is None
-
-
 def teta(a, b, c):
     """
     Ángulo en grados sobre el vertice b apoyandose sobre los otros dos vertices a, c.
@@ -94,11 +70,11 @@ def teta(a, b, c):
 
 def medir_angulos(puntos, pose, visibilidad=None):
     """
-    Mide los ángulos relevantes (no cuenta los 'objetivo':null). Devuelve los grados del punto o None si no tenía suficiente visibilidad
+    Mide los ángulos de pose["angulos"] (normalmente ANGULOS). Devuelve los grados del punto o None si no tenía suficiente visibilidad
     """
 
     medidos = {}
-    for clave, datos in angulos_relevantes(pose):
+    for clave, datos in pose["angulos"].items():
         ids = [indice(p) for p in datos["puntos"]]
 
         if visibilidad is not None and min(visibilidad[i] for i in ids) < MIN_VISIBILIDAD: # Si uno de los puntos no es lo suficientemente visible
@@ -109,15 +85,13 @@ def medir_angulos(puntos, pose, visibilidad=None):
     
     return medidos
 
-def puntos_fuera_de_imagen(result):
+def puntos_fuera_de_imagen(puntos, ancho, alto):
     """
-    Indices que quedan fuera del encuadre
+    Indices de los puntos (en píxeles) que quedan fuera del encuadre
     """
-    if not result.pose_landmarks:
-        return set()
-
-    return {i for i, punto in enumerate(result.pose_landmarks[0]) 
-            if not (MARGEN_ENCUADRE <= punto.x <= 1 - MARGEN_ENCUADRE and MARGEN_ENCUADRE <= punto.y <= 1 - MARGEN_ENCUADRE)}
+    margen_x, margen_y = MARGEN_ENCUADRE * ancho, MARGEN_ENCUADRE * alto
+    return {i for i, (x, y) in enumerate(puntos)
+            if not (margen_x <= x <= ancho - margen_x and margen_y <= y <= alto - margen_y)}
 
 def json_legible(contenido):
     """

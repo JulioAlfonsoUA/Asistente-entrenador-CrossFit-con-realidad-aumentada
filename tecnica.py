@@ -5,15 +5,12 @@ que más se asemeja. En caso de que ninguno se acerce mucho a la postura del usu
 dicha técnica.
 """
 
-import copy
-import json
 import numpy as np
 from config import (
-    ERROR_MAXIMO, UMBRAL_APROBADO, NOMBRES, IDX, ANGULOS, MIN_PUNTOS
+    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS, YAWS, PITCH, ROLL
 )
-from copy import deepcopy
 from utils import (
-    angulos_relevantes, extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
+    extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
 )
 
 def nota_angulo(error):
@@ -22,140 +19,107 @@ def nota_angulo(error):
     """
     return max(0.0, 1.0 - abs(error) / ERROR_MAXIMO)
 
-def lado_opuesto(nombre : str) -> str:
+def resultado_vacio(aviso : str) -> dict:
     """
-    Intercambia los lados. Por ejemplo, rodilla_derecha pasa a ser rodilla_izquierda y vice versa.
+    Resultado cuando no se ha podido detectar la técnica
     """
-    if nombre.endswith("_izq"):
-        return nombre[:-4] + "_der"
-
-    if nombre.endswith("_der"):
-        return nombre[:-4] + "_izq"
-
-    if "_izq_" in nombre: # para los puntos de la cara, aunque no sean útiles la verdad
-        return nombre.replace("_izq_", "_der_")
-
-    if "_der_" in nombre:
-        return nombre.replace("_der_", "_izq_")
-
-    return nombre
-
-def punto_opuesto(punto : str | int) -> int:
-    """
-    Igual que lado_opuesto pero acepta también el índice del punto
-    """
-    if isinstance(punto, str):
-        return lado_opuesto(punto)
-
-    return IDX[lado_opuesto(NOMBRES[int(punto)])]
-
-def espejar_pose(pose : dict):
-    """
-    Copia de la pose con la izquierda y la derecha intercambiadas. Los objetivos no cambian, solo de que lado son.
-    Sirve para evaluar las posiciones independientemente de la direccion que tome el usuario.
-    """
-    espejo = copy.deepcopy(pose)
-    espejo["angulos"] = {
-        lado_opuesto(clave): {**datos, "puntos": [punto_opuesto(punto) for punto in datos["puntos"]]}
-        for clave, datos in pose["angulos"].items()
-    }
-    return espejo
-
-def comparar_pose(observados : dict, esperado : dict) -> dict:
-    """
-    Compara la téncica del usuario en un instante frente a otro instante de la téncnica original.
-    """
-
-    detalle = {}
-    for clave, datos in angulos_relevantes(esperado):
-        objetivo, observado = datos["objetivo"], observados.get(clave)
-        error = None if observado is None else observado - objetivo
-
-        detalle[clave] = {
-            "detectado": observado,
-            "objetivo" : objetivo,
-            "error": error,
-            "nota": None if error is None else nota_angulo(error),
-            "cobertura" : observado["score"] if observado else None
-        }
-
-    resultado = {
-        "detectado": True if np.sum(1 for d in detalle if d["detectado"] is not None) / len(detalle) >= MIN_PUNTOS else False,
-        "avisos": [],
-        "instante": {},
-        "nota": np.mean([d for d in detalle.values() if d["nota"] is not None]),
-        "cobertura": np.mean([d["cobertura"] for d in detalle if d["cobertura"] is not None]),
-        "angulos_sin_medir": [punto for punto in NOMBRES if punto not in detalle and punto in ANGULOS]
-    }
-
-    sin_medir = [clave for clave, dato in detalle.items() if dato["nota"] is None]
-    if sin_medir:
-        resultado["avisos"].append("No se ven bien: " + ", ".join(clave.replace("_", " ") for clave in sin_medir))
-    
-    return resultado
-
-def comparar_una_version(result : dict, pose : dict, ancho : int, alto : int, rotacion) -> dict:
-    """
-    Mide los ángulos y los compara. Un punto fuera de la imagen o poco visible solo anula los ángulos que lo usan
-    """
-    puntos, visibilidad = extraer_puntos(result, ancho, alto)
-    if puntos is None: # se devuelven los ángulos sin valor para que se pinten como no medidos
-        return {
-            "detectado": False,
-            "aviso": [],
-            "instante": {},
-            "nota": None,
-            "cobertura": None,
-            "angulos_sin_medir": []
-        }
-
-    puntos_transformados = rotacion_proyeccionXY(puntos, rotacion["yaw"], rotacion["pitch"], rotacion["roll"])
-    medidos = medir_angulos(puntos_transformados, pose, visibilidad)
-    fuera = puntos_fuera_de_imagen(result)
-
-    for clave, datos in angulos_relevantes(pose):
-        if any(indice(punto) in fuera for punto in datos["puntos"]): # el modelo se lo ha inventado
-            medidos[clave] = None
-
-    return comparar_pose(medidos, pose)
-
-
-def comparar_tecnica(result : dict, ruta_tecnica : str, ancho : int, alto : int) -> dict:
-    """
-    Compara con la pose y con su espejo y se queda con la que mejor puntúa, así da igual con qué lado la hagas.
-    En "lado" indica cuál ha ganado. Perfecto para usuarios como yo que se despistan con la posición.
-    """
-    tecnica = cargar_tecnica(ruta_tecnica)
-
-    comparacion = {
+    return {
         "detectado": False,
-        "aviso": [],
+        "avisos": [aviso],
         "instante": {},
         "nota": None,
         "cobertura": None,
         "angulos_sin_medir": []
+    }
+
+def angulos_usuario(landmarks, visibilidad, ancho : int, alto : int) -> dict | None:
+    """
+    Mide los ángulos del usuario una sola vez. Un punto fuera de la imagen o poco visible solo anula los ángulos que lo usan
+    """
+    puntos, visibilidad = extraer_puntos(landmarks, visibilidad)
+    if puntos.size == 0:
+        return None
+
+    medidos = medir_angulos(puntos, ANGULOS, visibilidad)
+    fuera = puntos_fuera_de_imagen(puntos, ancho, alto)
+
+    for clave, datos in ANGULOS["angulos"].items():
+        if any(indice(punto) in fuera for punto in datos["puntos"]): # el modelo se lo ha inventado
+            medidos[clave] = None
+
+    return medidos
+
+def angulos_plantilla(fotograma : dict, yaw : float, pitch : float, roll : float) -> dict:
+    """
+    Gira la plantilla 3D para verla desde (yaw, pitch, roll), la proyecta en XY y mide sus ángulos.
+    El score de la plantilla hace de visibilidad.
+    """
+    proyectados = rotacion_proyeccionXY(fotograma["XYZ"], yaw, pitch, roll)
+    return medir_angulos(proyectados, ANGULOS, np.array(fotograma["score"], dtype=np.float64))
+
+def comparar_pose(observados : dict, esperados : dict) -> dict:
+    """
+    Compara los ángulos del usuario en un instante frente a los de un fotograma (ya girado) de la técnica original.
+    """
+    detalle = {}
+    for clave, objetivo in esperados.items():
+        if objetivo is None: # la plantilla no ve bien ese ángulo, no se puede exigir
+            continue
+
+        observado = observados.get(clave)
+        error = None if observado is None else observado - objetivo
+
+        detalle[clave] = {
+            "detectado": observado,
+            "objetivo": objetivo,
+            "error": error,
+            "nota": None if error is None else nota_angulo(error)
         }
 
-    for i, pose in enumerate(tecnica["fotogramas"]):
-        original = comparar_una_version(result, pose, ancho, alto)
-        espejo = comparar_una_version(result, espejar_pose(pose), ancho, alto)
-        original["lado"], espejo["lado"] = "original", "espejo"
+    sin_medir = [clave for clave, dato in detalle.items() if dato["nota"] is None]
+    notas = [dato["nota"] for dato in detalle.values() if dato["nota"] is not None]
 
-        if espejo["puntuacion"] is None:
-            resultado = original
+    cobertura = len(notas) / len(detalle) if detalle else 0.0
+    nota = 100.0 * float(np.mean(notas)) if notas else None
 
-        elif original["puntuacion"] is None:
-            resultado = espejo
+    resultado = {
+        "detectado": nota is not None and cobertura >= MIN_PUNTOS and nota >= UMBRAL_APROBADO,
+        "avisos": [],
+        "instante": {},
+        "nota": nota,
+        "cobertura": cobertura,
+        "angulos_sin_medir": sin_medir
+    }
 
-        else:
-            resultado = espejo if espejo["puntuacion"] > original["puntuacion"] else original
+    if sin_medir:
+        resultado["avisos"].append("No se ven bien: " + ", ".join(clave.replace("_", " ") for clave in sin_medir))
 
-        resultado["instante"] = {
-            "fotograma" : i,
-            "t" : pose["t"]
-        }
+    return resultado
 
-        if comparacion is None or comparacion["nota"] < resultado["nota"]:
-            comparacion = deepcopy(resultado)
+def comparar_tecnica(landmarks, visibilidad, ruta_tecnica : str, ancho : int, alto : int) -> dict:
+    """
+    Compara la postura del usuario con cada fotograma de la técnica visto desde cada yaw de YAWS
+    y se queda con el que mejor puntúa. Como se gira la plantilla, da igual hacia qué lado mire el usuario.
+    """
+    observados = angulos_usuario(landmarks, visibilidad, ancho, alto)
+    if observados is None:
+        return resultado_vacio("No se detecta ninguna persona")
 
-    return comparacion
+    mejor = None
+    for i, fotograma in enumerate(cargar_tecnica(ruta_tecnica)):
+        for yaw in YAWS:
+            resultado = comparar_pose(observados, angulos_plantilla(fotograma, yaw, PITCH, ROLL))
+            if resultado["nota"] is None:
+                continue
+
+            if mejor is None or resultado["nota"] > mejor["nota"]:
+                resultado["instante"] = {"fotograma": i, "t": fotograma["t"], "yaw": yaw}
+                mejor = resultado
+
+    if mejor is None:
+        return resultado_vacio("No se ha detectado técnica")
+
+    if not mejor["detectado"]:
+        mejor["avisos"].insert(0, "No se ha detectado técnica")
+
+    return mejor
