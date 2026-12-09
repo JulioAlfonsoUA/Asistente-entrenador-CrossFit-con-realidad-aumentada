@@ -7,11 +7,12 @@ dicha técnica.
 
 import numpy as np
 from config import (
-    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS
+    ERROR_MAXIMO, UMBRAL_APROBADO, ANGULOS, MIN_PUNTOS, MIN_VISIBILIDAD
 )
 from utils import (
-    extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica
+    extraer_puntos, medir_angulos, puntos_fuera_de_imagen, indice, rotacion_proyeccionXY, cargar_tecnica, rotacion_rodrigues
 )
+import itertools
 
 def nota_angulo(error):
     """
@@ -19,11 +20,43 @@ def nota_angulo(error):
     """
     return max(0.0, 1.0 - abs(error) / ERROR_MAXIMO)
 
-def calcular_rotacion(landmarks, visibilidad) -> tuple:
+def normalizar_2d(puntos, peso):
     """
-    Calcula (yaw, pitch, roll) del usuario respecto a la cámara.
+    Centra los puntos en su media ponderada y los escala a tamaño 1: así se comparan formas, no posiciones ni tamaños.
     """
-    pass
+    centro = (puntos * peso[..., None]).sum(-2, keepdims=True) / peso.sum(-1)[..., None, None]
+    centrados = puntos - centro
+    tamano = np.sqrt((peso * (centrados ** 2).sum(-1)).sum(-1) / peso.sum(-1))
+    return centrados / tamano[..., None, None]
+
+def calcular_rotacion(landmarks, visibilidad, fotogramas, yaws=np.arange(0, 360, 10), pitchs=np.arange(-30, 76, 10), rolls=np.arange(-30, 31, 10)) -> dict:
+    """
+    Prueba todas las rotaciones de todos los fotogramas de la plantilla y se queda con la que más se parece al usuario. Suena sencillo, hasta que te 
+    pones con ello. Tuve que normalizar y pesarlo según su visibilidad. 
+    """
+    visible = np.where(np.asarray(visibilidad) >= MIN_VISIBILIDAD, np.asarray(visibilidad), 0.0)
+    rotaciones = list(itertools.product(yaws, pitchs, rolls))
+    R = np.array([(rotacion_rodrigues((0, 0, 1), r) @ rotacion_rodrigues((1, 0, 0), p) @ rotacion_rodrigues((0, 1, 0), y))[:2] for y, p, r in rotaciones])
+    X = np.array([f["XYZ"] for f in fotogramas])
+    peso = visible[None] * np.array([f["score"] for f in fotogramas])
+    peso_vistas = np.broadcast_to(peso[:, None], (len(X), len(R), X.shape[1]))
+
+    proyecciones = np.einsum("vij,fnj->fvni", R, X)
+    plantilla = normalizar_2d(proyecciones, peso_vistas)
+    usuario = normalizar_2d(np.broadcast_to(np.asarray(landmarks, dtype=np.float64), proyecciones.shape), peso_vistas)
+
+    errores = (peso[:, None] * ((plantilla - usuario) ** 2).sum(-1)).sum(-1) / peso.sum(-1)[:, None]  # (F, V)
+    f, v = np.unravel_index(np.argmin(errores), errores.shape)
+    yaw, pitch, roll = rotaciones[v]
+    return {
+        "fotograma": int(f), 
+        "t": fotogramas[f]["t"], 
+        "yaw": float(yaw), 
+        "pitch": float(pitch),
+        "roll": float(roll), 
+        "error": float(errores[f, v])
+    }
+
 
 def angulos_usuario(landmarks, visibilidad, ancho : int, alto : int) -> dict | None:
     """
@@ -105,29 +138,14 @@ def comparar_tecnica(landmarks, visibilidad, ruta_tecnica : str, ancho : int, al
             "angulos_sin_medir": []
         }
 
-    yaw, pitch, roll = calcular_rotacion(landmarks, visibilidad)
+    tecnica = cargar_tecnica(ruta_tecnica)
+    datos = calcular_rotacion(landmarks, visibilidad, tecnica["fotogramas"])
+    esperados = angulos_plantilla(tecnica[datos["fotograma"]], datos["yaw"], datos["pitch"], datos["roll"])
 
-    mejor = None
-    for i, fotograma in enumerate(cargar_tecnica(ruta_tecnica)):
-        resultado = comparar_pose(observados, angulos_plantilla(fotograma, yaw, pitch, roll))
-        if resultado["nota"] is None:
-            continue
+    resultado = comparar_pose(observados, esperados)
+    resultado["instante"] = {"fotograma": datos["fotograma"], "t": datos["t"]}
+    resultado["vista"] = {"yaw": datos["yaw"], "pitch": datos["pitch"], "roll": datos["roll"], "error": datos["error"]}
 
-        if mejor is None or resultado["nota"] > mejor["nota"]:
-            resultado["instante"] = {"fotograma": i, "t": fotograma["t"]}
-            mejor = resultado
-
-    if mejor is None:
-        return {
-            "detectado": False,
-            "avisos": ["No se ha detectado técnica"],
-            "instante": {},
-            "nota": None,
-            "cobertura": None,
-            "angulos_sin_medir": []
-        }
-
-    if not mejor["detectado"]:
-        mejor["avisos"].insert(0, "No se ha detectado técnica")
-
-    return mejor
+    if resultado["nota"] is None or not resultado["detectado"]:
+        resultado["avisos"].insert(0, "No se ha detectado técnica")
+    return resultado
