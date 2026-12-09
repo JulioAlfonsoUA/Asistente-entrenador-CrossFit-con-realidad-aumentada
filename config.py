@@ -66,7 +66,9 @@ CAMERA_INDEX = 0 # 1 si no te funciona el predeterminado
 MAX_AUSENCIA = 2
 MAX_HUECO = 2
 
-MIN_PUNTOS = 0.3
+MIN_PUNTOS = 0.3 # fracción mínima de ángulos medidos para poder evaluar
+ERROR_MAXIMO = 60 # grados de error a partir de los cuales un ángulo saca un 0
+UMBRAL_APROBADO = 60 # nota mínima (0-100) para considerar que se está haciendo la técnica
 MIN_VISIBILIDAD = 0.5 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
 MAX_PREDICCIONES = 2 # Maximas predicciones permitidas de un punto sin corregirse antes de borrar su filtro.
