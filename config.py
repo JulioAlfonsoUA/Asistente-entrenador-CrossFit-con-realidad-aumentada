@@ -67,7 +67,7 @@ MAX_AUSENCIA = 2
 MAX_HUECO = 2
 
 MIN_PUNTOS = 0.3 # fracción mínima de ángulos medidos para poder evaluar
-ERROR_MAXIMO = 60 # grados de error a partir de los cuales un ángulo saca un 0
+ERROR_MAXIMO = 40 # grados de error a partir de los cuales un ángulo saca un 0
 UMBRAL_APROBADO = 60 # nota mínima (0-100) para considerar que se está haciendo la técnica
 MIN_VISIBILIDAD = 0.5 # minima visibilidad para considrerar le punto
 MIN_PRESENCIA = 0.4 # minima visibilidad para dejar de considerar el punto
@@ -91,7 +91,7 @@ TOLERANCIA = 15
 
 CAMARA_ACTIVADA = False
 VIDEO_ACTIVADO = True
-PERIODO_COMPARACION = 0.5
+PERIODO_COMPARACION = 0.2
 
 MARGEN_ENCUADRE = 0.02 # El margen de separación fuera de la imagen. Si se va, no se muestra
 

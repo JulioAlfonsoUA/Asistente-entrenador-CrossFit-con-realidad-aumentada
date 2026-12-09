@@ -192,6 +192,9 @@ def color_angulo(error, tolerancia = TOLERANCIA, tolerancia_minima = ERROR_MAXIM
     fallo total y acierto total, cambia gradualmente su color
     """
 
+    if error is None:
+        return COLOR_PUNTO_PREDETERMINADO
+
     if error is None or abs(error) >= tolerancia_minima: # Mirar este caso 
         return COLOR_PUNTO_INCORRECTO
 
