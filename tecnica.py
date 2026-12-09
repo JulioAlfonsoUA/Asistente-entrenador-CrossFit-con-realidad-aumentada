@@ -45,7 +45,8 @@ def calcular_rotacion(landmarks, visibilidad, fotogramas, yaws=np.arange(0, 360,
     plantilla = normalizar_2d(proyecciones, peso_vistas)
     usuario = normalizar_2d(np.broadcast_to(np.asarray(landmarks, dtype=np.float64), proyecciones.shape), peso_vistas)
 
-    errores = (peso[:, None] * ((plantilla - usuario) ** 2).sum(-1)).sum(-1) / peso.sum(-1)[:, None]  # (F, V)
+    errores = (peso[:, None] * ((plantilla - usuario) ** 2).sum(-1)).sum(-1) / peso.sum(-1)[:, None]
+    errores = np.where(np.isnan(errores), np.inf, errores)  # fotogramas sin ningún punto en común (con NONE)
     f, v = np.unravel_index(np.argmin(errores), errores.shape)
     yaw, pitch, roll = rotaciones[v]
     return {
@@ -139,7 +140,7 @@ def comparar_tecnica(landmarks, visibilidad, ruta_tecnica : str, ancho : int, al
         }
 
     tecnica = cargar_tecnica(ruta_tecnica)
-    datos = calcular_rotacion(landmarks, visibilidad, tecnica["fotogramas"])
+    datos = calcular_rotacion(landmarks, visibilidad, tecnica)
     esperados = angulos_plantilla(tecnica[datos["fotograma"]], datos["yaw"], datos["pitch"], datos["roll"])
 
     resultado = comparar_pose(observados, esperados)

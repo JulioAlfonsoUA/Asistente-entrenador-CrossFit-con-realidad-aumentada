@@ -111,7 +111,7 @@ def crear_modelo(modo="performance"):
     dispositivo = "cuda" if "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
     return BodyWithFeet(mode=modo, backend="onnxruntime", device=dispositivo), dispositivo
 
-def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, colores_angulo=None, umbral=MIN_VISIBILIDAD):
+def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, comparacion = None, colores_angulo=None, umbral=MIN_VISIBILIDAD):
     """
     Devuelve una COPIA del frame con huesos, puntos y (opcional) ángulos dibujados, como rtmlib.draw_skeleton.
     Los puntos con visibilidad < umbral o NaN no se dibujan. colores_angulo: {clave_angulo: color BGR}.
@@ -130,13 +130,40 @@ def dibujar_esqueleto(frame, landmarks, visibilidad, medidos=None, colores_angul
         if p is not None:
             cv2.circle(imagen, p, 4, COLOR_PUNTO_PREDETERMINADO, -1, cv2.LINE_AA)
 
-    if medidos:  # texto de los ángulos
-        for vertice, lineas in etiquetas_vertices(medidos).items():
-            if visibles[vertice]:
-                x, y = puntos[vertice]
-                for n, (clave, texto) in enumerate(lineas):
-                    escribir(imagen, texto, x + 8, y - 6 + 16 * n, colores_angulo.get(clave, COLOR_TEXTO))
+    color_por_angulo, color_por_vertice = colores_comparacion(comparacion)
+    for i, punto in enumerate(puntos): # Dibuja cada vértice
+        if visibles[i]:
+            cv2.circle(frame, punto, 4, color_por_vertice.get(i, COLOR_PUNTO_PREDETERMINADO), -1)
+
+    if medidos is None:
+        return
+
+    for vertice, lineas in etiquetas_vertices(medidos).items():
+        if visibles[vertice]:
+            x, y = puntos[vertice]
+            for n, (clave, texto) in enumerate(lineas):
+                escribir(imagen, texto, x + 8, y - 6 + 16 * n, color_por_angulo.get(clave, COLOR_TEXTO))
     return imagen
+
+def colores_comparacion(comparacion):
+    """
+    Devuelve una tupla de color del ángulo y del vértice. En los casos donde se calculan dos agnulos en el mismo
+    vertice se deja el pero color para no ocultar el fallo.
+    """
+    por_angulo, por_vertice = {}, {}
+
+    if not comparacion:
+        return por_angulo, por_vertice
+
+    for clave, d in comparacion["detalle"].items():
+        color = color_angulo(d["error"], d["tol"])
+        por_angulo[clave] = color
+        vertice = indice(ANGULOS["angulos"][clave]["puntos"][1]) # Accede al punto de cálculo del vértice "clave"
+        
+        if vertice not in por_vertice or GRAVEDAD[color] > GRAVEDAD[por_vertice[vertice]]: # Aquí se empeora el estado si existe otro angulo peor
+            por_vertice[vertice] = color
+
+    return por_angulo, por_vertice
 
 def etiquetas_vertices(medidos):
     """

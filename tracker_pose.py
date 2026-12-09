@@ -7,7 +7,6 @@ import cv2
 import contextlib
 import onnxruntime
 from rtmlib import BodyWithFeet
-from rtmlib.visualization.skeleton import halpe26
 from config import CAMERA_INDEX, ANGULOS
 from utils import extraer_puntos, medir_angulos, dibujar_esqueleto
 from FiltroKalman import FiltroEsqueleto

@@ -82,6 +82,9 @@ COLOR_PUNTO_INCORRECTO = (0, 0, 255) # rojo para los puntos con mal ángulo.
 COLOR_AMARILLO = (0, 255, 255) # Color amarillo xd
 COLOR_TEXTO = (255, 255, 255) # Color para estos mensajes de debug
 
+CAMARA_ACTIVADA = False
+VIDEO_ACTIVADO = True
+
 MARGEN_ENCUADRE = 0.02 # El margen de separación fuera de la imagen. Si se va, no se muestra
 
 UMBRAL_ERROR = None
