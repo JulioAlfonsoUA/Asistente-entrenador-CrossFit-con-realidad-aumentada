@@ -89,24 +89,24 @@ def comparar_pose(observados : dict, esperados : dict) -> dict:
     Compara los ángulos del usuario en un instante frente a los de un fotograma (ya girado) de la técnica original.
     """
     detalle = {}
-    for clave, objetivo in esperados.items():
-        if objetivo is None: # la plantilla no ve bien ese ángulo, no se puede exigir
-            continue
-
+    for clave, datos in ANGULOS["angulos"].items():
         observado = observados.get(clave)
-        error = None if observado is None else observado - objetivo
+        objetivo = esperados.get(clave)
+        error = None if observado is None or objetivo is None else observado - objetivo
 
         detalle[clave] = {
-            "detectado": observado,
-            "objetivo": objetivo,
-            "error": error,
-            "nota": None if error is None else nota_angulo(error)
+            "vertice": datos["puntos"][1],
+            "detectado": None if observado is None else round(observado, 1),
+            "objetivo": None if objetivo is None else round(objetivo, 1),
+            "error": None if error is None else round(error, 1),
+            "nota": None if error is None else round(100 * nota_angulo(error), 1),
         }
 
+    exigidos = {clave: d for clave, d in detalle.items() if d["objetivo"] is not None}
     sin_medir = [clave for clave, dato in detalle.items() if dato["nota"] is None]
     notas = [dato["nota"] for dato in detalle.values() if dato["nota"] is not None]
 
-    cobertura = len(notas) / len(detalle) if detalle else 0.0
+    cobertura = len(notas) / len(exigidos) if detalle else 0.0
     nota = 100.0 * float(np.mean(notas)) if notas else None
 
     resultado = {
@@ -115,7 +115,8 @@ def comparar_pose(observados : dict, esperados : dict) -> dict:
         "instante": {},
         "nota": nota,
         "cobertura": cobertura,
-        "angulos_sin_medir": sin_medir
+        "angulos_sin_medir": sin_medir,
+        "detalle": detalle,
     }
 
     if sin_medir:

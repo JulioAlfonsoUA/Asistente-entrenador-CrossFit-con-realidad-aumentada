@@ -156,11 +156,11 @@ def colores_comparacion(comparacion):
         return por_angulo, por_vertice
 
     for clave, d in comparacion["detalle"].items():
-        color = color_angulo(d["error"], d["tol"])
+        color = color_angulo(d["error"])
         por_angulo[clave] = color
         vertice = indice(ANGULOS["angulos"][clave]["puntos"][1]) # Accede al punto de cálculo del vértice "clave"
         
-        if vertice not in por_vertice or GRAVEDAD[color] > GRAVEDAD[por_vertice[vertice]]: # Aquí se empeora el estado si existe otro angulo peor
+        if vertice not in por_vertice:
             por_vertice[vertice] = color
 
     return por_angulo, por_vertice
@@ -186,7 +186,7 @@ def escribir(frame, texto, x, y, color=COLOR_TEXTO):
     cv2.putText(frame, texto, (x,y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0,0,0), 3, cv2.LINE_AA)
     cv2.putText(frame, texto, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
 
-def color_angulo(error, tolerancia, tolerancia_minima):
+def color_angulo(error, tolerancia = TOLERANCIA, tolerancia_minima = ERROR_MAXIMO):
     """
     Cambia el color de una arista según el error. Si está a mitad de camino entre
     fallo total y acierto total, cambia gradualmente su color
