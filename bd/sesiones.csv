@@ -1,2 +1,2 @@
-id,ejercicio,porcentaje_rm,nivel_min_alertas,wod,foco_track_id
-1,sentadilla,70.0,intermedio,"{""rondas"": 5}",
+id,ejercicio,porcentaje_rm,nivel_min_alertas,wod,limite_tiempo,foco_track_id
+1,sentadilla,70.0,intermedio,"{""rondas"": 5}",,
