@@ -1,0 +1,11 @@
+# Google Colab: solo lo que Colab NO trae de serie.
+#   pip install -r requirements_colab.txt
+#   pip install --no-deps -r requirements_sin_dependencias.txt
+#   python -m spacy download es_core_news_sm
+# No usar requirements.txt en Colab: fija numpy/opencv/CUDA y pisa el torch de Colab.
+onnxruntime            # ejecuta RTMPose (rtmlib). La versión CPU basta en modo lightweight
+ultralytics            # YOLO + BoT-SORT (seguimiento de personas)
+scikit-fuzzy==0.5.0    # sistema experto difuso
+prettytable            # dependencia de skops (Py-Feat)
+celluloid              # dependencia de Py-Feat
+easing-functions       # dependencia de Py-Feat

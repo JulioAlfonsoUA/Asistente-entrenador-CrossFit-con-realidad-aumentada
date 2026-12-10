@@ -1,0 +1,30 @@
+# Entorno local (venv) para desarrollar antes de pasar a Colab. Incluye lo que Colab ya trae.
+#   pip install -r requirements_local.txt
+#   pip install --no-deps -r requirements_sin_dependencias.txt
+#   python -m spacy download es_core_news_sm
+-r requirements_colab.txt
+
+# Lo que Colab trae de serie
+numpy
+scipy
+pandas
+matplotlib
+seaborn
+plotly
+scikit-learn
+scikit-image
+xgboost
+h5py
+joblib
+numexpr
+tqdm
+psutil
+opencv-python
+torch
+torchvision
+timm
+transformers           # Whisper y la voz (MMS-TTS)
+huggingface_hub
+safetensors
+spacy>=3.8,<3.9
+ipykernel              # para usar el venv como kernel del cuaderno en VS Code

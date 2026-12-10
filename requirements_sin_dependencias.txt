@@ -1,0 +1,8 @@
+# Instalar SIEMPRE con --no-deps (en local y en Colab):
+#   pip install --no-deps -r requirements_sin_dependencias.txt
+# Sus requisitos fijan versiones antiguas (facenet-pytorch: numpy<2, torch<2.3) y pip reinstalaría numpy y torch.
+# Los avisos "requires ... but you have ..." son esperables: funcionan con numpy 2 y torch actuales.
+rtmlib==0.0.16         # RTMPose (esqueleto Halpe26)
+facenet-pytorch==2.6.0 # MTCNN + FaceNet (identificación por la cara)
+py-feat==2.1.5         # Detectorv2: emociones y Action Units
+skops==0.16.0          # dependencia de Py-Feat
